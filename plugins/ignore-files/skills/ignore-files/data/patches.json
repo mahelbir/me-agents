@@ -1,0 +1,9 @@
+[
+  {
+    "keys": ["python", "django", "flask"],
+    "replace": {
+      "lib/": "/lib/",
+      "lib64/": "/lib64/"
+    }
+  }
+]

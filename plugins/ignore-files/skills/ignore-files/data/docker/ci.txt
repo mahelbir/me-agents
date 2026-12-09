@@ -1,0 +1,12 @@
+**/Dockerfile
+**/Dockerfile.*
+**/*.dockerfile
+**/.dockerignore
+**/compose*.y*ml
+**/docker-compose*.y*ml
+**/.circleci
+**/.travis.yml
+**/.buildkite
+**/Jenkinsfile
+**/azure-pipelines.yml
+**/bitbucket-pipelines.yml

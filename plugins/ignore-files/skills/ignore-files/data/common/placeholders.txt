@@ -1,0 +1,7 @@
+!**/*.example
+!**/*.example.*
+!**/*.sample
+!**/*.sample.*
+!**/*.dist
+!**/*.template
+!**/*.defaults

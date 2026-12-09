@@ -1,0 +1,15 @@
+**/node_modules
+**/.next
+**/.nuxt
+**/.svelte-kit
+**/.parcel-cache
+**/.pnpm-store
+**/.yarn/cache
+**/.npm
+**/.eslintcache
+**/.stylelintcache
+**/*.tsbuildinfo
+**/npm-debug.log*
+**/yarn-debug.log*
+**/yarn-error.log*
+**/.pnpm-debug.log*

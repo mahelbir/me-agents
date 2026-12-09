@@ -1,0 +1,7 @@
+**/superpowers/
+**/SOUL.md
+**/IDENTITY.md
+**/BOOTSTRAP.md
+**/BOOT.md
+**/DREAMS.md
+!.env

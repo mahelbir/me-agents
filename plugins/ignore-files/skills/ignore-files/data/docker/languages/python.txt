@@ -1,0 +1,12 @@
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+**/.eggs
+**/.venv
+**/venv
+**/.tox
+**/.nox
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.ipynb_checkpoints

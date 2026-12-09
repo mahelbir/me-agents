@@ -1,0 +1,10 @@
+**/.git
+**/.gitignore
+**/.gitattributes
+**/.gitmodules
+**/.github
+**/.gitlab
+**/.gitlab-ci.yml
+**/.hg
+**/.svn
+**/.husky

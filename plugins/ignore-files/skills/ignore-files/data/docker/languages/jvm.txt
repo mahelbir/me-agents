@@ -1,0 +1,7 @@
+**/target
+**/.gradle
+**/*.class
+**/hs_err_pid*
+**/.factorypath
+**/.sts4-cache
+**/.apt_generated

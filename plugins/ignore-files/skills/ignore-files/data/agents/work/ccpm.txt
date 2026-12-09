@@ -1,0 +1,2 @@
+/.claude/prds/
+/.claude/epics/

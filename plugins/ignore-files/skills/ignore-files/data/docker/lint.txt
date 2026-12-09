@@ -1,0 +1,4 @@
+**/.prettierrc*
+**/.prettierignore
+**/prettier.config.*
+**/.editorconfig

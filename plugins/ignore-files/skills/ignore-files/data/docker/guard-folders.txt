@@ -1,0 +1,13 @@
+**/.git
+**/.hg
+**/.svn
+**/.ssh
+**/.aws
+**/.terraform
+**/node_modules
+**/.pnpm-store
+**/.yarn/cache
+**/.venv
+**/venv
+**/vendor
+**/.bundle

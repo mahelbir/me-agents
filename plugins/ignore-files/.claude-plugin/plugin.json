@@ -1,0 +1,14 @@
+{
+  "name": "ignore-files",
+  "version": "1.0.0",
+  "description": "Generates and updates .gitignore and .dockerignore for any codebase: a zero-dependency Node script detects the stack from file names, merges github/gitignore with the frozen Toptal gitignore.io templates, keeps project rules, guards secrets and AI-agent files, and checks Dockerfile COPY paths. Needs Node.js 18 or newer.",
+  "author": {
+    "name": "Mahmuthan Elbir",
+    "url": "https://github.com/mahelbir"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/mahelbir/me-agents",
+  "displayName": "Ignore Files",
+  "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/ignore-files",
+  "keywords": ["skill", "gitignore", "dockerignore", "docker", "git"]
+}

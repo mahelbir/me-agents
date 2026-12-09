@@ -1,0 +1,8 @@
+**/*.log
+**/logs
+**/tmp
+**/temp
+**/*.tmp
+**/*.bak
+**/*.pid
+**/*.seed
