@@ -1,0 +1,105 @@
+---
+name: issue-report
+description: Use when about to report a bug, finding or feature request to a GitHub or GitLab project's issue tracker, as a new issue or as a comment on an existing one, including bugs or missing features in a third-party library, CLI, extension or tool.
+allowed-tools: Skill
+---
+
+# Issue report
+
+A maintainer reads the report cold: they never saw our setup and they owe us nothing. A report that turns out to be our own mistake, or a copy of an existing one, costs their time and our credibility. So a report goes out only after three gates: the bug or the missing feature is **theirs**, no **near match** already covers it, and the user approved the exact text.
+
+## 1. Prove it is theirs
+
+Treat the finding as ours until the evidence says otherwise. Our side means our code, config, usage, fork, local patches, cache, pinned version, wrappers and plugins, a platform the project does not support, or a search that missed what the project already offers.
+
+Start from the project's latest release and its changelog since our version: a fix or feature already shipped means the answer is an upgrade, not a report.
+
+**Bug.**
+
+- Read the docs for the behaviour. Behaviour the docs describe is not a bug: go on as a feature request, and say so at the approval gate.
+- Build a **minimal reproduction**: the smallest input that shows the fault through the project's own public API, CLI or UI on its latest release, with our layer removed. Work in the session scratchpad.
+- A security vulnerability goes through the project's `SECURITY.md` or private advisory route, never a public issue: stop and tell the user which route to take.
+
+Done when: the minimal reproduction shows the fault with only the project's code on its latest release; or the fault is ours, and you stop and tell the user what to fix on our side. When a full reproduction is out of reach (a paid service, hardware, a crash seen once), list what you verified and what you could not, and carry that list to step 5.
+
+**Feature request.** The feature may already exist under another name. Search the project's whole surface for the concept and its synonyms: the docs, config options and their defaults, `--help` of every relevant command, the public API and its types, the source, and the plugins or extensions the project lists. Try each close candidate before ruling it out.
+
+Done when: no existing option, flag, API, plugin or documented workaround does what we need, and each close candidate has one line on why it falls short; or one does, and you show the user how to use it and stop.
+
+## 2. Search for a near match
+
+Search the tracker at least twice with different words: the exact error message, the symptom or the capability as a user would say it, the component name. Include closed issues and pull/merge requests: a merged fix or an open PR changes what to send.
+
+| Platform | Issues and PRs, all states |
+|---|---|
+| GitHub | `gh search issues "<words>" --repo O/R --include-prs --limit 30` |
+| GitLab | `glab issue list -R O/R --all --search "<words>"` and `glab mr list -R O/R --all --search "<words>"` |
+
+Read every near match and give it one verdict:
+
+- **Duplicate, open**: draft a comment (step 4).
+- **Duplicate, closed as completed**: check whether the fix or feature is in the release we run. Older release: the answer is an upgrade, no report. Latest release and still broken or missing: a new issue that links it (a regression, for a bug).
+- **Duplicate, locked**: a new issue that links it.
+- **Closed as not planned**: tell the user and stop.
+- **Answered**: a reply shows an existing way to do it. Show the user how and stop.
+- **Related**: link it in the new issue with one line on how ours differs.
+
+Done when: every search ran and every near match has a verdict.
+
+## 3. Read the project's rules
+
+- Templates. GitHub: `.github/ISSUE_TEMPLATE/` (`.yml` forms and `.md`), `.github/ISSUE_TEMPLATE.md`, `ISSUE_TEMPLATE.md`, `docs/ISSUE_TEMPLATE.md`, and the owner's `.github` repository, which holds org-wide defaults. GitLab: `.gitlab/issue_templates/`. Pick the one that fits the finding (bug, regression, feature). `ISSUE_TEMPLATE/config.yml` may disable blank issues or send questions to Discussions or a forum: follow it.
+- `CONTRIBUTING.md`: title format, required details, issue language, AI-use disclosure policy.
+- Language: the language the repo's issues and README use, whatever language the chat uses. The reader is a human maintainer, so the prose skill is a human one. **REQUIRED SUB-SKILL:** invoke `turkish-anti-ai-skill` for a Turkish repo, `no-ai-slop` for any other, through the Skill tool before step 4. `writing-for-agents` is for text that agents read and does not apply here.
+
+Read remote files through `gh api` / `glab api`, or a shallow clone in the scratchpad when there are several.
+
+Done when: the template (or its absence), the routing rules, the CONTRIBUTING rules and the writing language are known.
+
+## 4. Write the draft
+
+With a template, follow it field by field. A YAML form is posted as a plain body, so rebuild what GitHub renders for a form submission: each field as `### <label>` followed by its value, `_No response_` for an empty optional field, checkboxes as `- [X] <label>`. Tick only boxes that are true. Maintainers and their bots read this shape.
+
+Without a template, keep it short and exact:
+
+- Bug title: the observed symptom, not the suspected cause, so it stays true if the diagnosis is wrong.
+- Bug body: what happens; the minimal reproduction (exact commands, code, input); expected against actual; the environment (project version, OS, runtime) taken from evidence; links to related issues. A cause you found goes in as a possible cause with `file:line`.
+- Feature title: the capability we need.
+- Feature body: the use case (what we are trying to do, and why); what we tried, with each close candidate from step 1 and why it falls short; the behaviour we propose; links to related issues.
+
+A comment on a duplicate says we hit the same problem (or need the same feature) and adds our version and environment, plus any fact the thread lacks: a shorter reproduction, a workaround, our use case.
+
+Before saving, replace private data with placeholders: home paths with the user's name, hostnames, tokens, emails, private repository and company names.
+
+Save to the session scratchpad (or a new folder in the system temp directory): `<repo>-issue.md` with `# <title>` as line 1, a blank line, then the body; or `<repo>-issue-<number>-comment.md` with the body only. Screenshots and logs that help go beside it as files.
+
+Done when: the draft file exists, every template field is filled, the private-data pass ran, and the prose skill from step 3 passed over it.
+
+## 5. Approval gate
+
+Open the draft in the user's default app (`open <file>` on macOS, `xdg-open <file>` on Linux, `start "" <file>` on Windows, `Start-Process <file>` in PowerShell) and tell the user, in short:
+
+- the target: a new issue on `O/R`, or a comment on #N with its link;
+- why the bug or the missing feature is theirs, and what you could not verify;
+- the near matches and their verdicts;
+- the draft path, and that they can edit the file directly.
+
+Then end the turn and wait. Approval is an explicit yes in chat for this draft. Any other reply is a revision: change the file, open it again, wait again.
+
+Done when: the user said yes to the current file.
+
+## 6. Send
+
+Read the file again first: the user may have edited it. Send its content unchanged. For a new issue, split it: line 1 without `# ` is the title; the text from line 3 goes to a separate body file.
+
+These commands run the same on macOS, Linux and Windows (bash, zsh, Git Bash, PowerShell) because every body travels as a file. Only the title goes on the command line: quote it for the shell in use.
+
+| Action | GitHub | GitLab |
+|---|---|---|
+| New issue | `gh issue create -R O/R -t "<title>" -F <body file>` | `glab issue create -R O/R -t "<title>" --description-file <body file> --yes` |
+| Comment | `gh issue comment <N> -R O/R -F <file>` | `glab api projects/<O%2FR>/issues/<N>/notes -X POST -F body=@<file>` |
+| Attach a file | add `--attach <file>` | add `--attach <file>` (experimental) |
+
+Once the URL is confirmed, delete every file this report created in the scratchpad or temp folder: the draft, the body file, attachments, reproductions and clones. The report now lives on the tracker. When the output is missing or unclear, keep the files and search the tracker for the exact title before any retry, so the report never goes out twice.
+
+Done when: the command printed the issue or comment URL, you gave it to the user, and the report's temp files are gone.

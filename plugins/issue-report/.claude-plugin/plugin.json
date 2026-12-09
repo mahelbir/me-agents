@@ -1,0 +1,13 @@
+{
+  "name": "issue-report",
+  "version": "1.0.0",
+  "description": "Writes a bug report, finding or feature request for a GitHub or GitLab issue tracker, as a new issue or a comment on an existing one. It first rules out your own setup as the cause, searches for a near match and reads the project's rules, then sends the draft only after your approval.",
+  "author": {
+    "name": "Mahmuthan Elbir",
+    "url": "https://github.com/mahelbir"
+  },
+  "repository": "https://github.com/mahelbir/me-agents",
+  "displayName": "Issue Report",
+  "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/issue-report",
+  "keywords": ["skill", "issue", "bug-report", "github", "gitlab"]
+}
