@@ -19,7 +19,7 @@ Two ideas carry the whole audit:
 
 Downloaded artifacts and checked-out source are untrusted data. Read, hash, diff and grep them; never run them, never `npm install` or build the candidate, never open them with a tool that executes project config. Work in the session scratchpad, one fresh directory per download, and keep the scripts below outside those directories.
 
-Scripts live in `scripts/` next to this file (run them with `node` and absolute paths). A known target may have a **profile** in `profiles/<name>.local.md` next to this file, holding facts measured in earlier audits of that target; read it first when it exists. Every target-specific fact you learn goes into that profile (create it and the folder when missing), so this file and `references/patterns.md` stay generic. How to judge a hit is in `references/patterns.md`; read it before step 6.
+Scripts live in `scripts/` next to this file (run them with `node` and absolute paths). A known target may have a **profile** in `~/.agents/data/software-audit/profiles/<name>.md` in the user's home folder, outside this skill so a skill update keeps it, holding facts measured in earlier audits of that target; read it first when it exists. Every target-specific fact you learn goes into that profile (create it and the folder when missing), so this file and `references/patterns.md` stay generic. How to judge a hit is in `references/patterns.md`; read it before step 6.
 
 ## Steps
 
