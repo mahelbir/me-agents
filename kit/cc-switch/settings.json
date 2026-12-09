@@ -1,0 +1,58 @@
+{
+  "showInTray": true,
+  "minimizeToTrayOnClose": true,
+  "useAppWindowControls": false,
+  "enableClaudePluginIntegration": false,
+  "skipClaudeOnboarding": false,
+  "launchOnStartup": false,
+  "silentStartup": false,
+  "lightweightMode": false,
+  "enableLocalProxy": false,
+  "enableStackMode": false,
+  "sessionAutoSyncEnabled": true,
+  "sessionContentSearchEnabled": false,
+  "enableFailoverToggle": false,
+  "showProfileSwitcher": false,
+  "showProviderSearch": true,
+  "checkToolUpdatesOnStartup": false,
+  "autoUpdateEnabled": false,
+  "nativeTrayMenu": false,
+  "preserveCodexOfficialAuthOnSwitch": false,
+  "codexQuotaProtection": {
+    "enabled": true,
+    "fiveHourThreshold": 95,
+    "weeklyThreshold": 98
+  },
+  "codexProxyWithoutOfficialLogin": false,
+  "unifyCodexSessionHistory": false,
+  "codexStackClassicTools": true,
+  "language": "en",
+  "visibleApps": {
+    "claude": true,
+    "claude-desktop": true,
+    "codex": false,
+    "gemini": false,
+    "grokbuild": false,
+    "opencode": false,
+    "openclaw": false,
+    "hermes": false,
+    "pi": false,
+    "omp": false,
+    "mcode": false,
+    "kimi": false,
+    "dsh": false,
+    "agy": true,
+    "copilot": false,
+    "workbuddy": false,
+    "codebuddy": false,
+    "zcode": false,
+    "qoder": false
+  },
+  "skillSyncMethod": "auto",
+  "skillStorageLocation": "cc_switch",
+  "platformSettings": {
+    "darwin": {
+      "preferredTerminal": "warp"
+    }
+  }
+}

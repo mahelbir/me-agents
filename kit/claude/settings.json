@@ -1,0 +1,51 @@
+{
+  "cleanupPeriodDays": 180,
+  "env": {
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
+    "DISABLE_FEEDBACK_COMMAND": "1"
+  },
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
+  "includeCoAuthoredBy": false,
+  "model": "opus",
+  "language": "Turkish",
+  "feedbackDrafts": "off",
+  "promptCacheTtl": "1h",
+  "modelSettings": {
+    "opus": {
+      "effortLevel": "xhigh",
+      "autoCompactWindow": 700000
+    }
+  },
+  "awaySummaryEnabled": false,
+  "autoMemoryEnabled": false,
+  "skipWorkflowUsageWarning": true,
+  "skipDangerousModePermissionPrompt": true,
+  "theme": "dark",
+  "autoCompactEnabled": true,
+  "idleCompaction": false,
+  "switchModelsOnFlag": false,
+  "pluginConfigs": {
+    "cc-plugin-agents-md@builtin": {
+      "options": {
+        "instructionFiles": "claude-md-and-agents-md"
+      }
+    },
+    "token-weather-usage@me-agents": {
+      "options": {
+        "codexbarProvider": "auto",
+        "goPill": true,
+        "language": "en",
+        "workWeek": false
+      }
+    },
+    "typescript-native-lsp@typescript-native-lsp": {
+      "options": {
+        "content_mappers": false
+      }
+    }
+  }
+}
