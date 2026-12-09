@@ -1,0 +1,59 @@
+# me-agents
+
+Public repository of an AI agent setup, published as a plugin marketplace.
+
+## Key Conventions
+
+- All skill content is written in English and names no chat language: the agent follows the user's language on its
+  own.
+- Every skill's `SKILL.md` frontmatter lists `Skill` in `allowed-tools`, added to any list the skill already has.
+- Skills run in any agent harness: a harness-specific tool or path appears only as one option beside the neutral way.
+- Agent instruction files are one family: `AGENTS.md`, `CLAUDE.md`, `AGENTS.local.md` and `CLAUDE.local.md`, in any
+  letter case. Code or text that reads or writes one of them covers the whole family.
+- Scripts are Node ES modules (`.mjs`), so they run on Windows, macOS and Linux alike; a mod's hooks module keeps the
+  format Claude Code loads.
+- CC Switch installs every plugin's skill from this repository's pushed state, so a skill edit reaches the user's apps
+  only after a push and an update in CC Switch. A skill whose plugin ships hooks reaches Claude Code through that
+  plugin and stays off for Claude in CC Switch.
+- The user's machine reads the marketplace from this folder, so an edit to an installed mod or plugin goes live after
+  `/reload-plugins`; a new one goes live once installed with `claude plugin install <name>@me-agents --scope user`.
+  Other installs update only when its `version` changes: a commit that changes any file of a plugin or mod bumps the
+  `version` in its `.claude-plugin/plugin.json` in that same commit, by semver (a fix the patch, a feature the minor, a
+  breaking change the major), and `version` stays out of the marketplace entry.
+- A folder with its own `LICENSE` keeps it; changes to derived work are recorded in that folder's `NOTICE`.
+
+## Skill Creation Location
+
+When the user requests a new skill, decide where to create it based on scope:
+
+- **Global, user or workspace-scoped skill (default)** → create as a plugin under `./plugins/<skill-name>/` and list
+  it in the marketplace; the user installs it in CC Switch once it is pushed.
+- **Project-scoped skill** → create under `./.agents/skills/`.
+
+## Repository Layout
+
+- `.claude-plugin/marketplace.json` lists every installable plugin; each entry's source is its folder in this
+  repository.
+- `.reference/` holds git-ignored shallow clones of the upstream repositories the mods build on; read them for an
+  integration's real behaviour before guessing.
+- `kit/` holds the setup's own helper scripts, notes and settings templates, grouped by topic.
+- Mods live in `mods/<mod>/`: manifest in `.claude-plugin/plugin.json`, hooks module under `hooks/`, tests under
+  `tests/`. Run `claude plugin test mods/<mod>` after a change and `claude plugin validate .` from the root. A Node
+  process a mod spawns is tested in `tests/*.test.mjs`, which `claude plugin test` skips: run those with `node --test`.
+- Plugins live in `plugins/<plugin>/`: manifest in `.claude-plugin/plugin.json`, the skill in `skills/<skill>/` with
+  its `tests/*.test.mjs` run by `node --test`, and Claude Code hooks in `hooks/hooks.json`. The skill folder holds only
+  what any harness can load, so it works on its own where hooks or plugins are not supported.
+- `kur.mjs` (god file) sets up a machine on any OS and is safe to rerun: it links `kit/` to `~/.agents/kit`; merges
+  each app's settings template in `kit/` into that app's settings file, leaving keys the template lacks alone and
+  waiting while the app runs; installs each missing command-line tool that has an install command in its lists once that
+  command's installer and the tool's prerequisites are on the machine, and prints a manual step last for every other
+  missing tool, package manager, unfinished setup and desktop app; then adds the marketplaces and user-scope plugins it
+  lists, every mod and every plugin that ships hooks included, and uninstalls the plugins it retires. A tool,
+  marketplace or plugin goes into its lists and an app setting or plugin option into
+  its template, never onto one machine by hand; a template holds nothing machine-specific, and a value that only one OS
+  accepts goes into the template's per-OS part. A language or toolchain is never installed by the script, not even as
+  a side effect of another install: it is a manual step, and the tools that build on it install once it is there.
+  Anything that installs, removes or overwrites a value already set asks Y/n first, once per kind of change; without a
+  terminal to ask, the answer is yes. Agent Reach's channels follow the script's list without asking. Each kind of
+  change has a command-line option that answers it ahead, listed by `node kur.mjs --help`: run that rather than
+  reading the script.
