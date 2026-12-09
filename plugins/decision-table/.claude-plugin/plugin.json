@@ -1,0 +1,13 @@
+{
+  "name": "decision-table",
+  "version": "1.0.0",
+  "description": "Opens a table in your browser for item-by-item sign-off: you answer each row Yes or No, add an optional note and save, and Claude reads the answers back. Other skills can send it findings, proposals, questions or plan steps. Plain HTML with no build step, started by one Node script on Windows, macOS and Linux.",
+  "author": {
+    "name": "Mahmuthan Elbir",
+    "url": "https://github.com/mahelbir"
+  },
+  "repository": "https://github.com/mahelbir/me-agents",
+  "displayName": "Decision Table",
+  "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/decision-table",
+  "keywords": ["skill", "approval", "decision", "browser"]
+}

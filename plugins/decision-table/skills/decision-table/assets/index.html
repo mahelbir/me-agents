@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Decision table</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap">
+  <link rel="stylesheet" href="index.css">
+  <script src="table.js" defer></script>
+  <script src="index.js" defer></script>
+</head>
+<body>
+  <header class="sheet-header">
+    <div class="sheet-heading">
+      <h1 class="table-title" id="table-title">Decision table</h1>
+      <p class="table-description" id="table-description" hidden></p>
+    </div>
+    <div class="sheet-tools">
+      <button type="button" class="tool-button" id="view-button">All rows</button>
+      <button type="button" class="tool-button" id="theme-button">Light theme</button>
+      <button type="button" class="save-button" id="save-button">Save</button>
+    </div>
+    <div class="progress-line">
+      <p class="decision-summary" id="decision-summary"></p>
+      <p class="save-status" id="save-status"></p>
+    </div>
+    <nav class="decision-strip" id="decision-strip"></nav>
+  </header>
+  <main class="sheet-main" id="sheet-main">
+    <section class="decision-card" id="decision-card" hidden></section>
+    <div class="table-wrapper" id="table-wrapper" hidden>
+      <table class="decision-table">
+        <thead>
+          <tr id="column-row"></tr>
+        </thead>
+        <tbody id="row-list"></tbody>
+      </table>
+    </div>
+    <section class="table-note" id="table-note-section" hidden>
+      <label class="note-label" for="table-note">Note on all rows (optional)</label>
+      <textarea class="note-field" id="table-note" rows="2"></textarea>
+    </section>
+    <p class="table-error" id="table-error" hidden></p>
+  </main>
+  <dialog class="copy-fallback" id="copy-fallback">
+    <p class="copy-fallback-title">Copy this text and paste it into the chat.</p>
+    <textarea class="copy-fallback-text" id="copy-fallback-text" readonly></textarea>
+    <form method="dialog">
+      <button type="submit" class="save-button">Close</button>
+    </form>
+  </dialog>
+</body>
+</html>
