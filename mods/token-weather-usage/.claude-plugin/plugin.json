@@ -1,0 +1,50 @@
+{
+  "name": "token-weather-usage",
+  "version": "4.0.0",
+  "description": "One line above the prompt: your 5-hour and 7-day limits against the time elapsed (Claude Code's own on Anthropic's API, the CodexBar CLI's for any other provider, with their other windows, spend limits and balances), context tokens with their weather, a bar per recent prompt, the prompt cache with its time left, the session cost with the last prompt's share in dollars and in points of the 5-hour limit, the subagents running, and a one-click pill for the GOs Claude proposes. Labels in English, French or Russian. Fork of Eric Cologni's Token Weather Usage, after Token Weather (Anthropic, Apache-2.0) and the ideas of usage-meter (HolyGrail) and prompt-cache-control (Daniel San).",
+  "author": {
+    "name": "Mahmuthan Elbir",
+    "url": "https://github.com/mahelbir"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/mahelbir/me-agents",
+  "displayName": "Token Weather Usage",
+  "homepage": "https://github.com/mahelbir/me-agents/tree/main/mods/token-weather-usage",
+  "keywords": [
+    "mod",
+    "statusline",
+    "usage",
+    "rate-limits",
+    "prompt-cache",
+    "context",
+    "token-weather",
+    "codexbar"
+  ],
+  "userConfig": {
+    "language": {
+      "type": "string",
+      "title": "Language",
+      "description": "Labels in English (en), French (fr) or Russian (ru), or auto: follows LC_ALL, LC_MESSAGES or LANG, and falls back to English.",
+      "default": "auto"
+    },
+    "goPill": {
+      "type": "boolean",
+      "title": "GO pill",
+      "description": "Shows a pill at the end of the band when Claude's last answer proposes quoted approvals that start with GO (« GO push », “GO deploy”, \"GO merge\", `GO commit`); its OK sends them all back as your message. Off: no pill.",
+      "default": true
+    },
+    "workWeek": {
+      "type": "boolean",
+      "title": "Weekly pace on workdays",
+      "description": "Counts Monday to Friday only (the machine's time zone) when the 7-day limit is compared with the time elapsed: the bar's pace, where the week ends, the run-out warning and what a day may use. For those who leave Claude Code alone at the weekend. Off: the full week.",
+      "default": false
+    },
+    "codexbarProvider": {
+      "type": "string",
+      "title": "CodexBar provider for unknown addresses",
+      "description": "Off Anthropic's own API, the limits come from CodexBar for the provider ANTHROPIC_BASE_URL points at. auto: only addresses a CodexBar provider is known to use, and the provider CC Switch's local routing sends to. off: never run CodexBar, and read nothing of CC Switch's. A provider id: the one to ask when the address matches none, such as a self-hosted gateway or a local proxy like CLIProxyAPI (a local proxy's own key is not handed to CodexBar). An Anthropic session always shows Claude Code's own limits.",
+      "default": "auto",
+      "options": ["auto", "off", "codex", "openai", "azureopenai", "claude", "clinepass", "cursor", "opencode", "opencodego", "alibaba", "alibabatokenplan", "qwencloud", "factory", "fireworks", "gemini", "antigravity", "copilot", "devin", "zai", "minimax", "manus", "kimi", "kilo", "kiro", "vertexai", "augment", "jetbrains", "moonshot", "amp", "t3chat", "langdock", "ollama", "synthetic", "openrouter", "elevenlabs", "warp", "windsurf", "zed", "perplexity", "mimo", "doubao", "sakana", "abacus", "mistral", "deepseek", "deepinfra", "codebuff", "venice", "commandcode", "qoder", "stepfun", "bedrock", "grok", "groq", "llmproxy", "litellm", "bifrost", "aixy", "deepgram", "soniox", "poe", "chutes", "neuralwatt", "helmcode", "clawrouter", "longcat", "sub2api", "wayfinder", "zenmux", "aiand", "zoommate", "xai", "xapi", "notion", "ibmbob", "nous", "muse", "coderabbit", "replicate", "huggingface", "raycast", "pi", "v0", "typesafe", "hyper", "gitkraken", "futureagi", "devpass", "atlascloud", "vercel", "llmman", "xkiro", "museai", "lithosai", "workbuddy", "tavily", "linkup", "tinyapi", "exa", "cosmic", "aerostack", "sailresearch", "sofya", "fal", "flora", "parallel", "claudeplatform", "munito", "traecn", "chatbox", "abliteration", "opendesign", "siliconflow", "tripo", "googledeveloper", "trustedrouter"]
+    }
+  }
+}
