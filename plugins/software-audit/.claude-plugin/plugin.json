@@ -1,0 +1,13 @@
+{
+  "name": "software-audit",
+  "version": "1.0.0",
+  "description": "Checks an open-source release for hidden or malicious code before you install it, as an update or a first install, for a browser extension or an app, CLI or editor plugin: compares it with the installed version, verifies signatures and provenance, matches the release zip to its tagged source, diffs the built bundles and sweeps them for exfiltration, obfuscation and dormant triggers. Needs Node.js, git, gh and unzip (Windows uses its built-in tar).",
+  "author": {
+    "name": "Mahmuthan Elbir",
+    "url": "https://github.com/mahelbir"
+  },
+  "repository": "https://github.com/mahelbir/me-agents",
+  "displayName": "Software Audit",
+  "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/software-audit",
+  "keywords": ["skill", "security", "browser-extension", "chrome", "supply-chain"]
+}
