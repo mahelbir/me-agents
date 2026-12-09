@@ -1,0 +1,72 @@
+{
+  "name": "me-agents",
+  "owner": {
+    "name": "Mahmuthan Elbir",
+    "url": "https://github.com/mahelbir"
+  },
+  "metadata": {
+    "description": "Skills, plugins and mods from Mahmuthan Elbir's AI agent setup."
+  },
+  "plugins": [
+    {
+      "name": "token-weather-usage",
+      "source": "./mods/token-weather-usage",
+      "description": "One band above the prompt: 5-hour and 7-day limits (Claude Code's own on Anthropic, CodexBar's for other providers), context weather, prompt cache, session cost and running agents.",
+      "category": "productivity"
+    },
+    {
+      "name": "ide-selection",
+      "source": "./mods/ide-selection",
+      "description": "Brings the code you select in your IDE into Claude Code desktop sessions, as the CLI's /ide does. A line above the prompt names the selection, and your next prompt carries it to Claude.",
+      "category": "productivity"
+    },
+    {
+      "name": "ignore-files",
+      "source": "./plugins/ignore-files",
+      "description": "Writes .gitignore and .dockerignore for any codebase from github/gitignore and Toptal templates. A script detects the stack and merges the rules, so the agent spends few tokens.",
+      "category": "development"
+    },
+    {
+      "name": "code-me",
+      "source": "./plugins/code-me",
+      "description": "Takes a coding task to a merge on main, with a method sized to the task. Decisions come first, tests come before code, and a review runs before the merge. Start it with /code-me.",
+      "category": "development"
+    },
+    {
+      "name": "review-me",
+      "source": "./plugins/review-me",
+      "description": "Reviews your changes with two independent reviewers, labels each finding Fix, Optional or Not needed, and fixes them on its own or after your answers.",
+      "category": "development"
+    },
+    {
+      "name": "issue-report",
+      "source": "./plugins/issue-report",
+      "description": "Writes a GitHub or GitLab issue or comment once it has ruled out your own setup and found no near match, and sends it only after your approval.",
+      "category": "development"
+    },
+    {
+      "name": "decision-table",
+      "source": "./plugins/decision-table",
+      "description": "Opens a browser table where you answer each item Yes or No with an optional note, and Claude reads the answers back.",
+      "category": "productivity"
+    },
+    {
+      "name": "software-audit",
+      "source": "./plugins/software-audit",
+      "description": "Checks a browser extension or app release for hidden or malicious code before you install or update it. It verifies the release's provenance and diffs the built bundles.",
+      "category": "security"
+    },
+    {
+      "name": "setup-npm-package",
+      "source": "./plugins/setup-npm-package",
+      "description": "Sets up an npm package that publishes with OIDC Trusted Publishing from GitHub Actions or GitLab CI. Start it with /setup-npm-package.",
+      "category": "development"
+    },
+    {
+      "name": "md-improve",
+      "source": "./plugins/md-improve",
+      "description": "Audits a project's AGENTS.md and CLAUDE.md files against a rubric and the real code, then applies targeted edits. Its hook adds the AGENTS.md writing guide before each write to an instruction file.",
+      "category": "productivity"
+    }
+  ]
+}
