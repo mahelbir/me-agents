@@ -1,0 +1,658 @@
+#!/usr/bin/env node
+// Agents: run `node kur.mjs --help` instead of reading this file.
+import { spawnSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
+import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
+
+const isWindows = process.platform === 'win32';
+const homePath = homedir();
+const repoPath = dirname(fileURLToPath(import.meta.url));
+const repoKitPath = join(repoPath, 'kit');
+const settingsTemplates = [
+  {
+    templatePath: join(repoKitPath, 'claude', 'settings.json'),
+    settingsPath: join(homePath, '.claude', 'settings.json'),
+    answerOptionName: 'claude-settings',
+  },
+  {
+    templatePath: join(repoKitPath, 'cc-switch', 'settings.json'),
+    settingsPath: join(homePath, '.cc-switch', 'settings.json'),
+    answerOptionName: 'cc-switch-settings',
+    ownerProcessName: 'cc-switch',
+    ownerAppName: 'CC Switch',
+    confirmQuestion: 'CC Switch ayarları kit/cc-switch/settings.json şablonundan uygulansın mı?',
+  },
+];
+const repoPluginsPath = join(repoPath, 'plugins');
+const agentsKitPath = join(homePath, '.agents', 'kit');
+const ccSwitchSkillsPath = join(homePath, '.cc-switch', 'skills');
+
+const repoMarketplaceName = 'me-agents';
+const repoModsPath = join(repoPath, 'mods');
+const pluginMarketplaces = [
+  { marketplaceName: repoMarketplaceName, marketplaceSource: repoPath },
+  { marketplaceName: 'claude-code-warp', marketplaceSource: 'warpdotdev/claude-code-warp' },
+  { marketplaceName: 'typescript-native-lsp', marketplaceSource: 'rubberduck-studio/typescript-native-lsp@v2.2.0' },
+];
+const typescriptPluginId = 'typescript-native-lsp@typescript-native-lsp';
+const extraPluginIds = ['mattpocock-skills@claude-plugins-official', 'warp@claude-code-warp'];
+const retiredPluginIds = ['typescript-lsp@claude-plugins-official'];
+const toolPrerequisites = {
+  java: { prerequisiteLabel: 'Java (https://adoptium.net)', checkCommand: ['java', '-version'] },
+  python: { prerequisiteLabel: 'Python 3.10+ (https://www.python.org/downloads)', checkCommand: [isWindows ? 'python' : 'python3', '--version'] },
+  xcodeTools: { prerequisiteLabel: 'Xcode Command Line Tools', checkCommand: ['xcode-select', '-p'], manualCommand: 'xcode-select --install' },
+};
+const installerLabels = {
+  brew: 'Homebrew (https://brew.sh)',
+  cargo: 'rustup',
+  npm: 'Node.js (https://nodejs.org)',
+  scoop: 'Scoop (https://scoop.sh)',
+  winget: "winget (Microsoft Store'daki Uygulama Yükleyicisi)",
+};
+const rustupPosixManualCommand = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh";
+const buildWingetCommand = (wingetPackageId) => ['winget', 'install', '--id', wingetPackageId, '-e'];
+const baseTools = [
+  { toolCommand: 'gh', installCommands: { darwin: ['brew', 'install', 'gh'], win32: buildWingetCommand('GitHub.cli') } },
+  {
+    toolCommand: 'rustup',
+    manualCommands: { darwin: rustupPosixManualCommand, linux: rustupPosixManualCommand, win32: buildWingetCommand('Rustlang.Rustup').join(' ') },
+  },
+  {
+    toolCommand: 'uv',
+    installCommands: { darwin: ['brew', 'install', 'uv'], win32: buildWingetCommand('astral-sh.uv') },
+    manualCommands: { linux: 'curl -LsSf https://astral.sh/uv/install.sh | sh' },
+  },
+  { toolCommand: 'go', manualCommands: { darwin: 'brew install go', linux: 'https://go.dev/dl', win32: buildWingetCommand('GoLang.Go').join(' ') } },
+  { toolCommand: 'glab', installCommands: { darwin: ['brew', 'install', 'glab'], win32: buildWingetCommand('GLab.GLab') } },
+];
+const agentTools = [
+  {
+    toolCommand: 'agent-reach',
+    installCommands: { any: ['uv', 'tool', 'install', 'https://github.com/Panniantong/Agent-Reach/releases/latest/download/agent-reach.zip'] },
+    installEnv: { UV_PYTHON_DOWNLOADS: 'never' },
+    prerequisiteNames: { any: ['python'] },
+    failureHint: 'Python 3.10 veya üstü gerekir, onu elle kur',
+    setupCommands: [['agent-reach', 'setup'], ['agent-reach', 'skill', 'link', ccSwitchSkillsPath]],
+  },
+  {
+    toolCommand: 'firecrawl-local',
+    installCommands: { any: ['cargo', 'install', 'firecrawl-local'] },
+    prerequisiteNames: { darwin: ['xcodeTools'] },
+    failureHint: "C derleyicisi gerekir, Windows'ta Microsoft C++ Build Tools",
+  },
+  {
+    toolCommand: 'opencli',
+    installCommands: { any: ['npm', 'install', '--global', '@jackwener/opencli'] },
+    setupCheck: {
+      checkCommand: ['opencli', 'doctor'],
+      isSetupDone: (doctorOutput) => JSON.parse(doctorOutput).data?.extensionConnected === true,
+    },
+    setupNote:
+      "Chrome eklentisi bağlı değil, https://chromewebstore.google.com/detail/opencli/ildkmabpimmkaediidaifkhjpohdnifk adresinden kur ya da kuruluysa Chrome'u aç",
+  },
+  { toolCommand: 'agent-desktop', installCommands: { any: ['npm', 'install', '--global', 'agent-desktop'] } },
+  { toolCommand: 'cf', installCommands: { any: ['npm', 'install', '--global', 'cf'] } },
+];
+const agentReachChannels = [
+  { channelName: 'github' },
+  { channelName: 'youtube' },
+  { channelName: 'web' },
+  { channelName: 'reddit' },
+  { channelName: 'twitter', isLoginNeeded: true },
+  { channelName: 'facebook', isLoginNeeded: true },
+  { channelName: 'linkedin', isLoginNeeded: true },
+];
+const lspServers = [
+  {
+    pluginId: 'clangd-lsp@claude-plugins-official',
+    toolCommand: 'clangd',
+    installCommands: { win32: buildWingetCommand('LLVM.clangd') },
+    manualCommands: { darwin: 'xcode-select --install' },
+  },
+  {
+    pluginId: 'gopls-lsp@claude-plugins-official',
+    toolCommand: 'gopls',
+    installCommands: { any: ['go', 'install', 'golang.org/x/tools/gopls@latest'] },
+    installEnv: { GOTOOLCHAIN: 'local' },
+    failureHint: "Go sürümü gopls için eskiyse Go'yu elle güncelle",
+  },
+  {
+    pluginId: 'jdtls-lsp@claude-plugins-official',
+    toolCommand: 'jdtls',
+    installCommands: { win32: ['scoop', 'install', 'jdtls'] },
+    prerequisiteNames: { win32: ['java', 'python'] },
+    manualCommands: { darwin: "brew install jdtls, OpenJDK'yı da kurar" },
+  },
+  {
+    pluginId: 'kotlin-lsp@claude-plugins-official',
+    toolCommand: 'kotlin-lsp',
+    installCommands: { darwin: ['brew', 'install', 'jetbrains/utils/kotlin-lsp'], win32: ['scoop', 'install', 'kotlin-lsp'] },
+  },
+  {
+    pluginId: 'lua-lsp@claude-plugins-official',
+    toolCommand: 'lua-language-server',
+    installCommands: { darwin: ['brew', 'install', 'lua-language-server'], win32: buildWingetCommand('LuaLS.lua-language-server') },
+  },
+  { pluginId: 'php-lsp@claude-plugins-official', toolCommand: 'intelephense', installCommands: { any: ['npm', 'install', '--global', 'intelephense'] } },
+  { pluginId: 'pyright-lsp@claude-plugins-official', toolCommand: 'pyright-langserver', installCommands: { any: ['npm', 'install', '--global', 'pyright'] } },
+  { pluginId: 'rust-analyzer-lsp@claude-plugins-official', toolCommand: 'rust-analyzer', installCommands: { any: ['rustup', 'component', 'add', 'rust-analyzer'] } },
+  {
+    pluginId: 'swift-lsp@claude-plugins-official',
+    toolCommand: 'sourcekit-lsp',
+    manualCommands: { darwin: 'xcode-select --install', win32: buildWingetCommand('Swift.Toolchain').join(' ') },
+  },
+  { pluginId: typescriptPluginId, toolCommand: 'tsc', manualCommands: { any: 'npm install --global typescript' } },
+  { pluginId: typescriptPluginId, toolCommand: 'typescript-language-server', installCommands: { any: ['npm', 'install', '--global', 'typescript-language-server'] } },
+];
+
+const windowsPathScript =
+  "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')";
+const desktopApps = [
+  { appName: 'CC Switch', appUrl: 'https://github.com/farion1231/cc-switch/releases' },
+  { appName: 'Warp', appUrl: 'https://www.warp.dev' },
+  { appName: 'CodexBar', appUrl: 'https://github.com/steipete/CodexBar/releases', platforms: ['darwin'] },
+];
+const answerOptions = [
+  { answerOptionName: 'cc-switch-settings', answerOptionHelp: 'CC Switch ayarlarını kit/cc-switch/settings.json şablonundan uygular' },
+  {
+    answerOptionName: 'claude-settings',
+    answerOptionHelp: '~/.claude/settings.json içinde şablondan farklı ayarları şablonla değiştirir, no derse yalnızca eksikleri ekler',
+  },
+  { answerOptionName: 'missing-tools', answerOptionHelp: 'eksik araçları kurar' },
+  { answerOptionName: 'retired-plugins', answerOptionHelp: 'artık kullanılmayan pluginleri kaldırır' },
+];
+const answerOptionValues = ['yes', 'no'];
+
+const statusLabels = {
+  error: 'hata',
+  install: 'kuruluyor',
+  keep: 'korundu',
+  link: 'bağlandı',
+  manual: 'elle',
+  ok: 'tamam',
+  relink: 'yenilendi',
+  remove: 'kaldırılıyor',
+  setup: 'ayarlanıyor',
+  skip: 'atlandı',
+  update: 'güncellendi',
+};
+const statusLabelWidth = Math.max(...Object.values(statusLabels).map((statusLabel) => statusLabel.length));
+
+let linkFailureCount = 0;
+let installFailureCount = 0;
+const setupNotes = [];
+const manualCommandsByTool = new Map();
+const blockedToolsByInstaller = new Map();
+const prerequisiteResults = new Map();
+const declinedToolCommands = [];
+
+function normalizePath(pathValue) {
+  const resolvedPath = resolve(pathValue.replace(/^\\\\\?\\/, ''));
+  return isWindows ? resolvedPath.toLowerCase() : resolvedPath;
+}
+
+function readLinkStat(linkPath) {
+  try {
+    return lstatSync(linkPath);
+  } catch {
+    return null;
+  }
+}
+
+function readLinkTarget(linkPath) {
+  return normalizePath(resolve(dirname(linkPath), readlinkSync(linkPath)));
+}
+
+function removeLink(linkPath) {
+  try {
+    unlinkSync(linkPath);
+  } catch {
+    rmdirSync(linkPath);
+  }
+}
+
+function printStatus(statusName, statusMessage) {
+  const statusLine = `${statusLabels[statusName].padEnd(statusLabelWidth)} ${statusMessage}`;
+  if (statusName === 'error') console.error(statusLine);
+  else console.log(statusLine);
+}
+
+function reportLinkFailure(message) {
+  printStatus('error', message);
+  linkFailureCount += 1;
+}
+
+function linkDirectory(linkPath, targetPath) {
+  const linkStat = readLinkStat(linkPath);
+  if (linkStat && !linkStat.isSymbolicLink()) {
+    reportLinkFailure(`${linkPath} bağlantı değil, onu başka yere taşıyıp bu scripti yeniden çalıştır`);
+    return;
+  }
+  if (linkStat && readLinkTarget(linkPath) === normalizePath(targetPath)) {
+    printStatus('ok', linkPath);
+    return;
+  }
+  try {
+    if (linkStat) removeLink(linkPath);
+    mkdirSync(dirname(linkPath), { recursive: true });
+    symlinkSync(targetPath, linkPath, 'junction');
+    printStatus(linkStat ? 'relink' : 'link', `${linkPath} -> ${targetPath}`);
+  } catch (linkError) {
+    reportLinkFailure(`${linkPath} -> ${targetPath}: ${linkError.message}`);
+  }
+}
+
+function listDirectoryNames(parentPath, ...markerPathParts) {
+  if (!existsSync(parentPath)) return [];
+  return readdirSync(parentPath, { withFileTypes: true })
+    .filter((directoryEntry) => directoryEntry.isDirectory() && existsSync(join(parentPath, directoryEntry.name, ...markerPathParts)))
+    .map((directoryEntry) => directoryEntry.name);
+}
+
+function listRepoPluginNames() {
+  return listDirectoryNames(repoPluginsPath, '.claude-plugin', 'plugin.json');
+}
+
+function hasPluginHooks(pluginName) {
+  return existsSync(join(repoPluginsPath, pluginName, 'hooks', 'hooks.json'));
+}
+
+function runCommand(commandParts, stdio = 'inherit', commandEnv = {}) {
+  const [command, ...args] = commandParts;
+  return spawnSync(command, args, { stdio, env: { ...process.env, ...commandEnv }, shell: isWindows, encoding: 'utf8' });
+}
+
+function hasCommand(command) {
+  return runCommand([isWindows ? 'where' : 'which', command], 'ignore').status === 0;
+}
+
+function reportInstallFailure(message) {
+  printStatus('error', message);
+  installFailureCount += 1;
+}
+
+function addPathEntries(pathEntries) {
+  const currentEntries = (process.env.PATH ?? '').split(delimiter);
+  const newEntries = pathEntries.filter((pathEntry) => pathEntry && !currentEntries.includes(pathEntry));
+  if (newEntries.length > 0) process.env.PATH = [...currentEntries, ...newEntries].join(delimiter);
+}
+
+function refreshPath() {
+  addPathEntries([join(homePath, '.cargo', 'bin'), join(homePath, '.local', 'bin')]);
+  if (isWindows) {
+    const windowsPathRun = runCommand(['powershell', '-NoProfile', '-Command', windowsPathScript], 'pipe');
+    if (windowsPathRun.status === 0) addPathEntries(windowsPathRun.stdout.trim().split(';'));
+  }
+  if (hasCommand('go')) {
+    const goPathRun = runCommand(['go', 'env', 'GOPATH'], 'pipe');
+    if (goPathRun.status === 0) addPathEntries([join(goPathRun.stdout.trim(), 'bin')]);
+  }
+}
+
+function listDesktopAppSteps() {
+  return desktopApps
+    .filter(({ platforms }) => !platforms || platforms.includes(process.platform))
+    .filter(({ appName }) => process.platform !== 'darwin' || !existsSync(join('/Applications', `${appName}.app`)))
+    .map(({ appName, appUrl }) => `${appName}: ${process.platform === 'darwin' ? 'uygulamayı' : 'uygulama yoksa'} ${appUrl} adresinden kur`);
+}
+
+function printManualSteps() {
+  const formatManualStep = (stepSubject, manualCommand) => (manualCommand ? `${stepSubject} kur (${manualCommand})` : `${stepSubject} kur`);
+  const installerSteps = [...blockedToolsByInstaller].map(([installerLabel, toolCommands]) => {
+    const installerStep = formatManualStep(installerLabel, manualCommandsByTool.get(installerLabel));
+    manualCommandsByTool.delete(installerLabel);
+    return `${installerStep}, sonra ${toolCommands.join(', ')} için bu scripti yeniden çalıştır`;
+  });
+  const toolSteps = [...manualCommandsByTool].map(([toolCommand, manualCommand]) => formatManualStep(toolCommand, manualCommand));
+  for (const manualStep of [...installerSteps, ...toolSteps, ...setupNotes, ...listDesktopAppSteps()]) printStatus('manual', manualStep);
+}
+
+function hasPrerequisite({ prerequisiteLabel, checkCommand }) {
+  if (!prerequisiteResults.has(prerequisiteLabel)) prerequisiteResults.set(prerequisiteLabel, runCommand(checkCommand, 'ignore').status === 0);
+  return prerequisiteResults.get(prerequisiteLabel);
+}
+
+function blockTool(blockerLabel, toolCommand) {
+  blockedToolsByInstaller.set(blockerLabel, [...(blockedToolsByInstaller.get(blockerLabel) ?? []), toolCommand]);
+}
+
+function isToolSetUp({ checkCommand, isSetupDone }) {
+  const checkRun = runCommand(checkCommand, 'pipe');
+  try {
+    return checkRun.status === 0 && isSetupDone(checkRun.stdout);
+  } catch {
+    return false;
+  }
+}
+
+function noteToolSetup({ toolCommand, setupCheck, setupNote }, isFreshInstall) {
+  if (!setupNote) return;
+  if (setupCheck ? !isToolSetUp(setupCheck) : isFreshInstall) setupNotes.push(`${toolCommand}: ${setupNote}`);
+}
+
+function readToolPlan({ toolCommand, installCommands = {}, prerequisiteNames = {} }, plannedToolCommands = new Set()) {
+  if (hasCommand(toolCommand)) return { planStage: 'present' };
+  const installCommand = installCommands[process.platform] ?? installCommands.any;
+  if (!installCommand) return { planStage: 'manual' };
+  const missingPrerequisites = [...(prerequisiteNames.any ?? []), ...(prerequisiteNames[process.platform] ?? [])]
+    .map((prerequisiteName) => toolPrerequisites[prerequisiteName])
+    .filter((toolPrerequisite) => !hasPrerequisite(toolPrerequisite));
+  const isInstallerMissing = !hasCommand(installCommand[0]) && !plannedToolCommands.has(installCommand[0]);
+  const planStage = missingPrerequisites.length > 0 || isInstallerMissing ? 'blocked' : 'installable';
+  return { planStage, installCommand, missingPrerequisites, isInstallerMissing };
+}
+
+function listInstallableToolCommands(tools) {
+  const plannedToolCommands = new Set();
+  for (const tool of tools) {
+    if (readToolPlan(tool, plannedToolCommands).planStage === 'installable') plannedToolCommands.add(tool.toolCommand);
+  }
+  return [...plannedToolCommands];
+}
+
+function installTool(tool, isInstallApproved) {
+  const { toolCommand, installEnv = {}, manualCommands = {}, setupCommands = [], failureHint } = tool;
+  const { planStage, installCommand, missingPrerequisites, isInstallerMissing } = readToolPlan(tool);
+  if (planStage === 'present') {
+    printStatus('ok', toolCommand);
+    noteToolSetup(tool, false);
+    return;
+  }
+  if (planStage === 'manual') {
+    manualCommandsByTool.set(toolCommand, manualCommands[process.platform] ?? manualCommands.any);
+    return;
+  }
+  if (planStage === 'blocked') {
+    for (const { prerequisiteLabel, manualCommand } of missingPrerequisites) {
+      blockTool(prerequisiteLabel, toolCommand);
+      if (manualCommand) manualCommandsByTool.set(prerequisiteLabel, manualCommand);
+    }
+    if (isInstallerMissing) blockTool(installerLabels[installCommand[0]] ?? installCommand[0], toolCommand);
+    return;
+  }
+  if (!isInstallApproved) {
+    declinedToolCommands.push(toolCommand);
+    return;
+  }
+  printStatus('install', `${toolCommand}: ${installCommand.join(' ')}`);
+  if (runCommand(installCommand, 'inherit', installEnv).status !== 0) {
+    reportInstallFailure(`${toolCommand}: ${installCommand.join(' ')} başarısız oldu${failureHint ? ` (${failureHint})` : ''}`);
+    return;
+  }
+  refreshPath();
+  if (!hasCommand(toolCommand)) {
+    reportInstallFailure(`${toolCommand} kuruldu ama PATH'te yok, yeni bir terminal açıp bu scripti yeniden çalıştır`);
+    return;
+  }
+  for (const setupCommand of setupCommands) {
+    printStatus('setup', `${toolCommand}: ${setupCommand.join(' ')}`);
+    if (runCommand(setupCommand).status !== 0) reportInstallFailure(`${toolCommand}: ${setupCommand.join(' ')} başarısız oldu`);
+  }
+  noteToolSetup(tool, true);
+}
+
+function runAgentReach(agentReachArgs) {
+  const agentReachRun = runCommand(['agent-reach', ...agentReachArgs], 'pipe');
+  try {
+    return JSON.parse(agentReachRun.stdout);
+  } catch {
+    const outputLines = `${agentReachRun.stderr ?? ''}${agentReachRun.stdout ?? ''}`.trim().split('\n');
+    return { ok: false, error: { message: outputLines.at(-1) } };
+  }
+}
+
+function formatAgentReachError(agentReachReply) {
+  return agentReachReply.error?.message ? `: ${agentReachReply.error.message}` : '';
+}
+
+function syncAgentReachChannels() {
+  if (!hasCommand('agent-reach')) return;
+  const doctorReply = runAgentReach(['doctor']);
+  const channelReports = doctorReply.result?.channels;
+  if (!Array.isArray(channelReports)) {
+    reportInstallFailure(`agent-reach kanalları okunamadı${formatAgentReachError(doctorReply)}`);
+    return;
+  }
+  const addedChannelNames = new Set(channelReports.filter(({ status }) => status !== 'not_added').map(({ channel }) => channel));
+  const listedChannelNames = new Set(agentReachChannels.map(({ channelName }) => channelName));
+  for (const channelName of [...addedChannelNames].filter((addedChannelName) => !listedChannelNames.has(addedChannelName))) {
+    printStatus('remove', `agent-reach ${channelName}`);
+    const removeReply = runAgentReach(['remove', channelName]);
+    if (!removeReply.ok) reportInstallFailure(`agent-reach ${channelName} kaldırılamadı${formatAgentReachError(removeReply)}`);
+  }
+  for (const { channelName, isLoginNeeded } of agentReachChannels) {
+    if (addedChannelNames.has(channelName)) {
+      printStatus('ok', `agent-reach ${channelName}`);
+      continue;
+    }
+    printStatus('install', `agent-reach ${channelName}`);
+    const addReply = runAgentReach(['add', channelName]);
+    if (!addReply.ok) {
+      reportInstallFailure(`agent-reach ${channelName} eklenemedi${formatAgentReachError(addReply)}`);
+      continue;
+    }
+    if (isLoginNeeded && !runAgentReach(['login', channelName, '--import-existing']).ok) {
+      setupNotes.push(`agent-reach ${channelName}: agent-reach login ${channelName} çalıştır, açılan pencerede siteye giriş yap`);
+    }
+  }
+}
+
+function listInstalledPluginIds() {
+  const pluginListRun = runCommand(['claude', 'plugin', 'list', '--json'], 'pipe');
+  if (pluginListRun.status !== 0) return null;
+  const pluginList = JSON.parse(pluginListRun.stdout);
+  return new Set((Array.isArray(pluginList) ? pluginList : pluginList.plugins ?? []).filter((plugin) => plugin.scope === 'user').map((plugin) => plugin.id));
+}
+
+function listRepoModNames() {
+  return listDirectoryNames(repoModsPath, '.claude-plugin', 'plugin.json');
+}
+
+function addPluginMarketplaces() {
+  const marketplaceListRun = runCommand(['claude', 'plugin', 'marketplace', 'list', '--json'], 'pipe');
+  if (marketplaceListRun.status !== 0) return;
+  const marketplaceList = JSON.parse(marketplaceListRun.stdout);
+  const marketplaceNames = new Set((Array.isArray(marketplaceList) ? marketplaceList : marketplaceList.marketplaces ?? []).map((marketplace) => marketplace.name));
+  for (const { marketplaceName, marketplaceSource } of pluginMarketplaces) {
+    if (marketplaceNames.has(marketplaceName)) {
+      printStatus('ok', `marketplace ${marketplaceName}`);
+      continue;
+    }
+    printStatus('install', `marketplace ${marketplaceName}`);
+    if (runCommand(['claude', 'plugin', 'marketplace', 'add', marketplaceSource]).status !== 0) reportInstallFailure(`marketplace ${marketplaceName} eklenemedi`);
+  }
+}
+
+async function installPlugins() {
+  const installedPluginIds = listInstalledPluginIds();
+  if (!installedPluginIds) {
+    reportInstallFailure("claude PATH'te yok, pluginler kurulmadı");
+    return;
+  }
+  addPluginMarketplaces();
+  for (const pluginId of retiredPluginIds.filter((retiredPluginId) => installedPluginIds.has(retiredPluginId))) {
+    if (!(await askYesNo(`${pluginId} artık kullanılmıyor, kaldırılsın mı?`, 'retired-plugins'))) {
+      printStatus('keep', pluginId);
+      continue;
+    }
+    printStatus('remove', pluginId);
+    if (runCommand(['claude', 'plugin', 'uninstall', pluginId, '--scope', 'user']).status !== 0) reportInstallFailure(`${pluginId} kaldırılamadı`);
+  }
+  const pluginIds = new Set([
+    ...lspServers.map(({ pluginId }) => pluginId),
+    ...listRepoModNames().map((modName) => `${modName}@${repoMarketplaceName}`),
+    ...listRepoPluginNames().filter(hasPluginHooks).map((pluginName) => `${pluginName}@${repoMarketplaceName}`),
+    ...extraPluginIds,
+  ]);
+  for (const pluginId of pluginIds) {
+    if (installedPluginIds.has(pluginId)) {
+      printStatus('ok', pluginId);
+      continue;
+    }
+    printStatus('install', pluginId);
+    if (runCommand(['claude', 'plugin', 'install', pluginId, '--scope', 'user']).status !== 0) reportInstallFailure(`${pluginId} kurulamadı`);
+  }
+}
+
+function isPlainObject(settingValue) {
+  return typeof settingValue === 'object' && settingValue !== null && !Array.isArray(settingValue);
+}
+
+function mergeSettings(currentSettings, templateSettings) {
+  const mergedSettings = { ...currentSettings };
+  for (const [settingKey, templateValue] of Object.entries(templateSettings)) {
+    const currentValue = currentSettings[settingKey];
+    mergedSettings[settingKey] = isPlainObject(templateValue) && isPlainObject(currentValue) ? mergeSettings(currentValue, templateValue) : templateValue;
+  }
+  return mergedSettings;
+}
+
+function isProcessRunning(processName) {
+  if (isWindows) {
+    const taskListRun = runCommand(['tasklist', '/FI', `"IMAGENAME eq ${processName}.exe"`, '/NH'], 'pipe');
+    return taskListRun.stdout?.toLowerCase().includes(`${processName}.exe`) ?? false;
+  }
+  return runCommand(['pgrep', '-x', processName], 'ignore').status === 0;
+}
+
+function readJsonFile(filePath) {
+  const fileText = readFileSync(filePath, 'utf8');
+  return JSON.parse(fileText.charCodeAt(0) === 0xfeff ? fileText.slice(1) : fileText);
+}
+
+async function askYesNo(questionText, answerOptionName) {
+  const answerOptionValue = commandOptions[answerOptionName];
+  if (answerOptionValue !== undefined) {
+    console.log(`${questionText} ${answerOptionValue} (--${answerOptionName})`);
+    return answerOptionValue === 'yes';
+  }
+  if (!process.stdin.isTTY) {
+    console.log(`${questionText} yes (terminal yok)`);
+    return true;
+  }
+  const questionInterface = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answerText = (await questionInterface.question(`${questionText} [Y/n] `)).trim().toLowerCase();
+    return ['', 'y', 'yes', 'e', 'evet'].includes(answerText);
+  } catch {
+    console.log('');
+    return false;
+  } finally {
+    questionInterface.close();
+  }
+}
+
+function listChangedSettingKeys(currentSettings, templateSettings, settingKeyPrefix = '') {
+  return Object.entries(templateSettings).flatMap(([settingKey, templateValue]) => {
+    const settingKeyPath = `${settingKeyPrefix}${settingKey}`;
+    const currentValue = currentSettings[settingKey];
+    if (isPlainObject(templateValue) && isPlainObject(currentValue)) return listChangedSettingKeys(currentValue, templateValue, `${settingKeyPath}.`);
+    return currentValue !== undefined && !isDeepStrictEqual(currentValue, templateValue) ? [settingKeyPath] : [];
+  });
+}
+
+async function applySettingsTemplate({ templatePath, settingsPath, answerOptionName, ownerProcessName, ownerAppName, confirmQuestion }) {
+  try {
+    const { platformSettings = {}, ...sharedSettings } = readJsonFile(templatePath);
+    const templateSettings = mergeSettings(sharedSettings, platformSettings[process.platform] ?? {});
+    const currentSettings = existsSync(settingsPath) ? readJsonFile(settingsPath) : {};
+    const mergedSettings = mergeSettings(currentSettings, templateSettings);
+    if (isDeepStrictEqual(mergedSettings, currentSettings)) {
+      printStatus('ok', settingsPath);
+      return;
+    }
+    if (ownerProcessName && isProcessRunning(ownerProcessName)) {
+      setupNotes.push(`${ownerAppName}: ${settingsPath} güncellenmedi, uygulamayı kapatıp bu scripti yeniden çalıştır`);
+      return;
+    }
+    const changedSettingKeys = listChangedSettingKeys(currentSettings, templateSettings);
+    const changedSettingsText = changedSettingKeys.length > 0 ? ` Değişecek ayarlar: ${changedSettingKeys.join(', ')}.` : '';
+    let settingsToWrite = mergedSettings;
+    if (confirmQuestion) {
+      if (!(await askYesNo(`${confirmQuestion}${changedSettingsText}`, answerOptionName))) {
+        printStatus('skip', settingsPath);
+        return;
+      }
+    } else if (
+      changedSettingKeys.length > 0 &&
+      !(await askYesNo(`${settingsPath} içinde ${changedSettingKeys.join(', ')} ayarları şablondaki değerlerle değiştirilsin mi?`, answerOptionName))
+    ) {
+      settingsToWrite = mergeSettings(mergedSettings, currentSettings);
+      if (isDeepStrictEqual(settingsToWrite, currentSettings)) {
+        printStatus('keep', settingsPath);
+        return;
+      }
+    }
+    mkdirSync(dirname(settingsPath), { recursive: true });
+    writeFileSync(settingsPath, `${JSON.stringify(settingsToWrite, null, 2)}\n`);
+    printStatus('update', settingsPath);
+  } catch (settingsError) {
+    reportInstallFailure(`${settingsPath}: ${settingsError.message}`);
+  }
+}
+
+function formatHelpText() {
+  const helpRows = [
+    ...answerOptions.map(({ answerOptionName, answerOptionHelp }) => [`--${answerOptionName} ${answerOptionValues.join('|')}`, answerOptionHelp]),
+    ['-h, --help', 'bu yardımı gösterir'],
+  ];
+  const helpColumnWidth = Math.max(...helpRows.map(([helpOptionText]) => helpOptionText.length));
+  return [
+    'Kullanım: node kur.mjs [seçenekler]',
+    '',
+    'Makineyi kurar, defalarca çalıştırmak güvenlidir. kit/ klasörünü bağlar, ayar şablonlarını uygular,',
+    'eksik araçları ve pluginleri kurar, agent-reach kanallarını listesiyle eşitler, elle yapılacak adımları en sonda yazar.',
+    '',
+    'Bir şey kurmadan, kaldırmadan ya da var olan bir değeri değiştirmeden önce Y/n diye sorar. Terminal yoksa',
+    '(örneğin onu bir ajan çalıştırıyorsa) soramaz ve yes sayar. Bir soruyu önceden yanıtlamak için seçeneğini ver:',
+    '',
+    ...helpRows.map(([helpOptionText, helpDescription]) => `  ${helpOptionText.padEnd(helpColumnWidth)}  ${helpDescription}`),
+  ].join('\n');
+}
+
+function readCommandOptions() {
+  try {
+    const { values: parsedOptions } = parseArgs({
+      options: {
+        help: { type: 'boolean', short: 'h' },
+        ...Object.fromEntries(answerOptions.map(({ answerOptionName }) => [answerOptionName, { type: 'string' }])),
+      },
+    });
+    const invalidOptionNames = answerOptions
+      .map(({ answerOptionName }) => answerOptionName)
+      .filter((answerOptionName) => parsedOptions[answerOptionName] !== undefined && !answerOptionValues.includes(parsedOptions[answerOptionName]));
+    if (invalidOptionNames.length > 0) {
+      throw new Error(`${invalidOptionNames.map((answerOptionName) => `--${answerOptionName}`).join(', ')} yalnızca ${answerOptionValues.join(' ya da ')} alır`);
+    }
+    return parsedOptions;
+  } catch (optionError) {
+    console.error(`hata: ${optionError.message}\n\n${formatHelpText()}`);
+    process.exit(1);
+  }
+}
+
+const commandOptions = readCommandOptions();
+if (commandOptions.help) {
+  console.log(formatHelpText());
+  process.exit(0);
+}
+
+linkDirectory(agentsKitPath, repoKitPath);
+
+for (const settingsTemplate of settingsTemplates) await applySettingsTemplate(settingsTemplate);
+refreshPath();
+const tools = [...baseTools, ...lspServers, ...agentTools];
+const installableToolCommands = listInstallableToolCommands(tools);
+const isToolInstallApproved =
+  installableToolCommands.length === 0 || (await askYesNo(`${installableToolCommands.join(', ')} eksik, kurulsun mu?`, 'missing-tools'));
+for (const tool of tools) installTool(tool, isToolInstallApproved);
+if (declinedToolCommands.length > 0) setupNotes.push(`${declinedToolCommands.join(', ')} kurulmadı, kurmak için bu scripti yeniden çalıştır`);
+syncAgentReachChannels();
+await installPlugins();
+printManualSteps();
+
+process.exitCode = linkFailureCount + installFailureCount > 0 ? 1 : 0;
