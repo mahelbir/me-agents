@@ -15,6 +15,8 @@ Public repository of an AI agent setup, published as a plugin marketplace.
 - CC Switch installs every plugin's skill from this repository's pushed state, so a skill edit reaches the user's apps
   only after a push and an update in CC Switch. A skill whose plugin ships hooks reaches Claude Code through that
   plugin and stays off for Claude in CC Switch.
+- A skill that keeps the user's data between runs stores it in `~/.agents/data/<skill>/`, outside its own folder,
+  which CC Switch reinstalls on every update.
 - The user's machine reads the marketplace from this folder, so an edit to an installed mod or plugin goes live after
   `/reload-plugins`; a new one goes live once installed with `claude plugin install <name>@me-agents --scope user`.
   Other installs update only when its `version` changes: a commit that changes any file of a plugin or mod bumps the
