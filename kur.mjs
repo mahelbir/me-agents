@@ -55,6 +55,13 @@ const installerLabels = {
 };
 const rustupPosixManualCommand = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh";
 const buildWingetCommand = (wingetPackageId) => ['winget', 'install', '--id', wingetPackageId, '-e'];
+const buildNpmCommand = (npmPackageName, isScriptAllowed = false) => [
+  'npm',
+  'install',
+  '--global',
+  npmPackageName,
+  ...(isScriptAllowed ? [`--allow-scripts=${npmPackageName}`] : []),
+];
 const baseTools = [
   { toolCommand: 'gh', installCommands: { darwin: ['brew', 'install', 'gh'], win32: buildWingetCommand('GitHub.cli') } },
   {
@@ -86,7 +93,7 @@ const agentTools = [
   },
   {
     toolCommand: 'opencli',
-    installCommands: { any: ['npm', 'install', '--global', '@jackwener/opencli'] },
+    installCommands: { any: buildNpmCommand('@jackwener/opencli', true) },
     setupCheck: {
       checkCommand: ['opencli', 'doctor'],
       isSetupDone: (doctorOutput) => JSON.parse(doctorOutput).data?.extensionConnected === true,
@@ -94,8 +101,8 @@ const agentTools = [
     setupNote:
       "Chrome eklentisi bağlı değil, https://chromewebstore.google.com/detail/opencli/ildkmabpimmkaediidaifkhjpohdnifk adresinden kur ya da kuruluysa Chrome'u aç",
   },
-  { toolCommand: 'agent-desktop', installCommands: { any: ['npm', 'install', '--global', 'agent-desktop'] } },
-  { toolCommand: 'cf', installCommands: { any: ['npm', 'install', '--global', 'cf'] } },
+  { toolCommand: 'agent-desktop', installCommands: { any: buildNpmCommand('agent-desktop', true) } },
+  { toolCommand: 'cf', installCommands: { any: buildNpmCommand('cf') } },
 ];
 const agentReachChannels = [
   { channelName: 'github' },
@@ -137,16 +144,16 @@ const lspServers = [
     toolCommand: 'lua-language-server',
     installCommands: { darwin: ['brew', 'install', 'lua-language-server'], win32: buildWingetCommand('LuaLS.lua-language-server') },
   },
-  { pluginId: 'php-lsp@claude-plugins-official', toolCommand: 'intelephense', installCommands: { any: ['npm', 'install', '--global', 'intelephense'] } },
-  { pluginId: 'pyright-lsp@claude-plugins-official', toolCommand: 'pyright-langserver', installCommands: { any: ['npm', 'install', '--global', 'pyright'] } },
+  { pluginId: 'php-lsp@claude-plugins-official', toolCommand: 'intelephense', installCommands: { any: buildNpmCommand('intelephense') } },
+  { pluginId: 'pyright-lsp@claude-plugins-official', toolCommand: 'pyright-langserver', installCommands: { any: buildNpmCommand('pyright') } },
   { pluginId: 'rust-analyzer-lsp@claude-plugins-official', toolCommand: 'rust-analyzer', installCommands: { any: ['rustup', 'component', 'add', 'rust-analyzer'] } },
   {
     pluginId: 'swift-lsp@claude-plugins-official',
     toolCommand: 'sourcekit-lsp',
     manualCommands: { darwin: 'xcode-select --install', win32: buildWingetCommand('Swift.Toolchain').join(' ') },
   },
-  { pluginId: typescriptPluginId, toolCommand: 'tsc', manualCommands: { any: 'npm install --global typescript' } },
-  { pluginId: typescriptPluginId, toolCommand: 'typescript-language-server', installCommands: { any: ['npm', 'install', '--global', 'typescript-language-server'] } },
+  { pluginId: typescriptPluginId, toolCommand: 'tsc', manualCommands: { any: buildNpmCommand('typescript').join(' ') } },
+  { pluginId: typescriptPluginId, toolCommand: 'typescript-language-server', installCommands: { any: buildNpmCommand('typescript-language-server') } },
 ];
 
 const windowsPathScript =
