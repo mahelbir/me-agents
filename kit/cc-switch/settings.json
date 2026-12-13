@@ -30,10 +30,10 @@
   "visibleApps": {
     "claude": true,
     "claude-desktop": true,
-    "codex": false,
+    "codex": true,
     "gemini": false,
     "grokbuild": false,
-    "opencode": false,
+    "opencode": true,
     "openclaw": false,
     "hermes": false,
     "pi": false,
