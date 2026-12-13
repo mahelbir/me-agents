@@ -107,6 +107,7 @@ const agentReachChannels = [
   { channelName: 'youtube' },
   { channelName: 'web' },
   { channelName: 'reddit' },
+  { channelName: 'v2ex' },
   { channelName: 'twitter', isLoginNeeded: true },
   { channelName: 'facebook', isLoginNeeded: true },
   { channelName: 'linkedin', isLoginNeeded: true },
