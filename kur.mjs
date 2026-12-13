@@ -30,6 +30,7 @@ const settingsTemplates = [
 ];
 const agentsKitPath = join(homePath, '.agents', 'kit');
 const ccSwitchSkillsPath = join(homePath, '.cc-switch', 'skills');
+const agySkillsPath = join(homePath, '.gemini', 'config', 'skills');
 const codexConfigPath = join(process.env.CODEX_HOME ?? join(homePath, '.codex'), 'config.toml');
 const userBinPath = join(homePath, '.local', 'bin');
 const codexAppCommandPath = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
@@ -74,6 +75,7 @@ const baseTools = [
   { toolCommand: 'go', manualCommands: { darwin: 'brew install go', linux: 'https://go.dev/dl', win32: buildWingetCommand('GoLang.Go').join(' ') } },
   { toolCommand: 'glab', installCommands: { darwin: ['brew', 'install', 'glab'], win32: buildWingetCommand('GLab.GLab') } },
 ];
+const agentReachEnv = { AGENT_REACH_LANG: 'en' };
 const agentTools = [
   {
     toolCommand: 'agent-reach',
@@ -81,7 +83,8 @@ const agentTools = [
     installEnv: { UV_PYTHON_DOWNLOADS: 'never' },
     prerequisiteNames: { any: ['python'] },
     failureHint: 'Python 3.10 veya üstü gerekir, onu elle kur',
-    setupCommands: [['agent-reach', 'setup'], ['agent-reach', 'skill', 'link', ccSwitchSkillsPath]],
+    setupCommands: [['agent-reach', 'setup']],
+    setupEnv: agentReachEnv,
   },
   {
     toolCommand: 'firecrawl-local',
@@ -98,8 +101,15 @@ const agentTools = [
     },
     setupNote:
       "Chrome eklentisi bağlı değil, https://chromewebstore.google.com/detail/opencli/ildkmabpimmkaediidaifkhjpohdnifk adresinden kur ya da kuruluysa Chrome'u aç",
+    skillRepo: 'jackwener/OpenCLI',
+    skillNames: ['opencli-adapter-author', 'opencli-autofix', 'opencli-browser', 'opencli-usage'],
   },
-  { toolCommand: 'agent-desktop', installCommands: { any: buildNpmCommand('agent-desktop', true) } },
+  {
+    toolCommand: 'agent-desktop',
+    installCommands: { any: buildNpmCommand('agent-desktop', true) },
+    skillRepo: 'vercel-labs/agent-desktop',
+    skillNames: ['agent-desktop'],
+  },
   { toolCommand: 'cf', installCommands: { any: buildNpmCommand('cf') } },
 ];
 const agentReachChannels = [
@@ -399,6 +409,13 @@ function noteToolSetup({ toolCommand, setupCheck, setupNote }, isFreshInstall) {
   if (setupCheck ? !isToolSetUp(setupCheck) : isFreshInstall) setupNotes.push(`${toolCommand}: ${setupNote}`);
 }
 
+function noteToolSkills({ toolCommand, skillRepo, skillNames = [] }) {
+  if (!skillRepo || !hasCommand(toolCommand)) return;
+  const missingSkillNames = skillNames.filter((skillName) => !existsSync(join(ccSwitchSkillsPath, skillName)));
+  if (missingSkillNames.length === 0) return;
+  setupNotes.push(`${toolCommand}: skill'i araçla gelmiyor, CC Switch'in Skills sayfasında ${skillRepo} reposundan ${missingSkillNames.join(', ')} kur`);
+}
+
 function readToolPlan({ toolCommand, installCommands = {}, prerequisiteNames = {} }, plannedToolCommands = new Set()) {
   if (hasCommand(toolCommand)) return { planStage: 'present' };
   const installCommand = installCommands[process.platform] ?? installCommands.any;
@@ -420,7 +437,7 @@ function listInstallableToolCommands(tools) {
 }
 
 function installTool(tool, isInstallApproved) {
-  const { toolCommand, installEnv = {}, manualCommands = {}, setupCommands = [], failureHint } = tool;
+  const { toolCommand, installEnv = {}, manualCommands = {}, setupCommands = [], setupEnv = {}, failureHint } = tool;
   const { planStage, installCommand, missingPrerequisites, isInstallerMissing } = readToolPlan(tool);
   if (planStage === 'present') {
     printStatus('ok', toolCommand);
@@ -455,13 +472,13 @@ function installTool(tool, isInstallApproved) {
   }
   for (const setupCommand of setupCommands) {
     printStatus('setup', `${toolCommand}: ${setupCommand.join(' ')}`);
-    if (runCommand(setupCommand).status !== 0) reportInstallFailure(`${toolCommand}: ${setupCommand.join(' ')} başarısız oldu`);
+    if (runCommand(setupCommand, 'inherit', setupEnv).status !== 0) reportInstallFailure(`${toolCommand}: ${setupCommand.join(' ')} başarısız oldu`);
   }
   noteToolSetup(tool, true);
 }
 
 function runAgentReach(agentReachArgs) {
-  const agentReachRun = runCommand(['agent-reach', ...agentReachArgs], 'pipe');
+  const agentReachRun = runCommand(['agent-reach', ...agentReachArgs], 'pipe', agentReachEnv);
   try {
     return JSON.parse(agentReachRun.stdout);
   } catch {
@@ -472,6 +489,22 @@ function runAgentReach(agentReachArgs) {
 
 function formatAgentReachError(agentReachReply) {
   return agentReachReply.error?.message ? `: ${agentReachReply.error.message}` : '';
+}
+
+function linkAgentReachSkill() {
+  if (!hasCommand('agent-reach')) return;
+  const ccSwitchSkillPath = join(ccSwitchSkillsPath, 'agent-reach');
+  if (!existsSync(ccSwitchSkillPath)) {
+    const linkReply = runAgentReach(['skill', 'link', ccSwitchSkillsPath]);
+    if (!linkReply.ok) {
+      reportInstallFailure(`agent-reach skill'i CC Switch'e bağlanamadı${formatAgentReachError(linkReply)}`);
+      return;
+    }
+    printStatus('link', ccSwitchSkillPath);
+  }
+  if (hasCommand('agy') && !existsSync(join(agySkillsPath, 'agent-reach'))) {
+    setupNotes.push("agent-reach: skill'i Antigravity'de yok, CC Switch'in Skills sayfasında içe aktarıp Antigravity'yi aç");
+  }
 }
 
 function syncAgentReachChannels() {
@@ -843,7 +876,9 @@ const installableToolCommands = listInstallableToolCommands(tools);
 const isToolInstallApproved =
   installableToolCommands.length === 0 || (await askYesNo(`${installableToolCommands.join(', ')} eksik, kurulsun mu?`, 'missing-tools'));
 for (const tool of tools) installTool(tool, isToolInstallApproved);
+for (const tool of tools) noteToolSkills(tool);
 if (declinedToolCommands.length > 0) setupNotes.push(`${declinedToolCommands.join(', ')} kurulmadı, kurmak için bu scripti yeniden çalıştır`);
+linkAgentReachSkill();
 syncAgentReachChannels();
 await installPlugins();
 printManualSteps();
