@@ -1,7 +1,7 @@
 {
   "name": "token-weather-usage",
-  "version": "4.0.0",
-  "description": "One line above the prompt: your 5-hour and 7-day limits against the time elapsed (Claude Code's own on Anthropic's API, the CodexBar CLI's for any other provider, with their other windows, spend limits and balances), context tokens with their weather, a bar per recent prompt, the prompt cache with its time left, the session cost with the last prompt's share in dollars and in points of the 5-hour limit, the subagents running, and a one-click pill for the GOs Claude proposes. Labels in English, French or Russian. Fork of Eric Cologni's Token Weather Usage, after Token Weather (Anthropic, Apache-2.0) and the ideas of usage-meter (HolyGrail) and prompt-cache-control (Daniel San).",
+  "version": "4.0.1",
+  "description": "Shows your usage limits, context size, prompt cache and session cost in one line above the prompt.",
   "author": {
     "name": "Mahmuthan Elbir",
     "url": "https://github.com/mahelbir"

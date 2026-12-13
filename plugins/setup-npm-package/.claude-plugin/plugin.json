@@ -1,7 +1,7 @@
 {
   "name": "setup-npm-package",
-  "version": "1.0.0",
-  "description": "Sets up an npm package that publishes through OIDC Trusted Publishing from GitHub Actions or GitLab CI, with an optional tsdown build of JavaScript or TypeScript to dual ESM and CJS in dist/. On GitHub, a tag also publishes a GitHub Release with a git-cliff changelog, and Dependabot can group weekly dependency updates. Runs only when you type /setup-npm-package.",
+  "version": "1.0.1",
+  "description": "Sets up an npm package that publishes from CI without a stored token.",
   "author": {
     "name": "Mahmuthan Elbir",
     "url": "https://github.com/mahelbir"

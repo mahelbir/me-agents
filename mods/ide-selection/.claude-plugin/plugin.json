@@ -1,7 +1,7 @@
 {
   "name": "ide-selection",
-  "version": "1.0.0",
-  "description": "Brings the code you select in your IDE into Claude Code sessions of the desktop app, as the CLI's /ide does: a line above the prompt names the selection, and the mod adds it to your next prompt, once, for Claude to read. Works with the Claude Code plugin for JetBrains IDEs; needs Node.js 22 or newer.",
+  "version": "1.0.1",
+  "description": "Adds the code you select in your IDE to your next prompt.",
   "author": {
     "name": "Mahmuthan Elbir",
     "url": "https://github.com/mahelbir"

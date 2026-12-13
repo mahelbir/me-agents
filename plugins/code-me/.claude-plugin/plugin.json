@@ -1,7 +1,7 @@
 {
   "name": "code-me",
-  "version": "1.0.0",
-  "description": "Takes a coding task from request to a merge on main, with the method picked by the task's size (small, medium or large): open decisions go through grill-me, tests come before code, and review-me runs before the merge. Three modes: auto (the default), balanced and ask. Runs only when you type /code-me.",
+  "version": "1.0.1",
+  "description": "Takes a coding task from your request to a tested, reviewed merge.",
   "author": {
     "name": "Mahmuthan Elbir",
     "url": "https://github.com/mahelbir"
