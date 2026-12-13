@@ -23,5 +23,5 @@ yourself.
 
 ## Skills I use
 
-[`kit/cc-switch/skills.json`](kit/cc-switch/skills.json) lists every skill I have installed in CC Switch, from this
-repository and others, with a link to its source and the apps it's turned on for.
+[`kit/cc-switch/skills.json`](kit/cc-switch/skills.json) lists the skills I have installed in CC Switch from this
+repository and others, with a link to each one's source and the apps it's turned on for.

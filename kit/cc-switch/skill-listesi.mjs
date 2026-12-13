@@ -11,8 +11,9 @@ const ccSwitchDatabasePath = join(homedir(), '.cc-switch', 'cc-switch.db');
 const skillListPath = join(dirname(fileURLToPath(import.meta.url)), 'skills.json');
 const appColumnPrefix = 'enabled_';
 
-const usageText = `skill-listesi: CC Switch'te kurulu skill'lerin listesini skills.json dosyasına yazar. Her satırda
-skill'in adı, geldiği repo ve açık olduğu uygulamalar durur. CC Switch'in veritabanını yalnızca okur.
+const usageText = `skill-listesi: CC Switch'e bir repodan kurulmuş skill'lerin listesini skills.json dosyasına yazar.
+Her satırda skill'in adı, geldiği repo ve açık olduğu uygulamalar durur. Reposu olmayan yerel skill'ler, yani özel
+olanlar listeye girmez. CC Switch'in veritabanını yalnızca okur.
 
 Kullanım:
   node skill-listesi.mjs         listeyi yazar, liste değişmediyse dosyaya dokunmaz
@@ -21,13 +22,13 @@ Kullanım:
 kur.mjs ile git hook'unu açtıysan .githooks/pre-commit her commit'te bunu çalıştırır ve skills.json'ı o commit'e ekler.
 
 Çıkış kodları:
-  0  Tamam. CC Switch bu makinede yoksa ya da içinde hiç skill yoksa hiçbir şey yazmaz.
+  0  Tamam. CC Switch bu makinede yoksa ya da içinde repodan kurulmuş skill yoksa hiçbir şey yazmaz.
   1  Hatalı seçenek ya da veritabanı okunamadı.`;
 
 function readSkillRows() {
   const ccSwitchDatabase = new DatabaseSync(ccSwitchDatabasePath, { readOnly: true });
   try {
-    return ccSwitchDatabase.prepare('SELECT * FROM skills ORDER BY directory').all();
+    return ccSwitchDatabase.prepare("SELECT * FROM skills WHERE repo_owner <> '' ORDER BY directory").all();
   } finally {
     ccSwitchDatabase.close();
   }
@@ -36,7 +37,7 @@ function readSkillRows() {
 function buildSkillEntry(skillRow) {
   return {
     name: skillRow.directory,
-    repoUrl: skillRow.repo_owner ? `https://${skillRow.repo_host || 'github.com'}/${skillRow.repo_owner}/${skillRow.repo_name}` : null,
+    repoUrl: `https://${skillRow.repo_host || 'github.com'}/${skillRow.repo_owner}/${skillRow.repo_name}`,
     apps: Object.keys(skillRow)
       .filter((columnName) => columnName.startsWith(appColumnPrefix) && skillRow[columnName])
       .map((columnName) => columnName.slice(appColumnPrefix.length))

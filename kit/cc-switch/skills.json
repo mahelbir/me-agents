@@ -1,6 +1,5 @@
 [
   {"name":"agent-desktop","repoUrl":"https://github.com/vercel-labs/agent-desktop","apps":["agy","claude","codex","opencode"]},
-  {"name":"agent-reach","repoUrl":null,"apps":["agy","claude","codex","copilot","opencode"]},
   {"name":"animation-vocabulary","repoUrl":"https://github.com/emilkowalski/skills","apps":["agy","claude","codex","opencode"]},
   {"name":"brainstorming","repoUrl":"https://github.com/obra/superpowers","apps":["agy","claude","codex","opencode"]},
   {"name":"caveman-commit","repoUrl":"https://github.com/juliusbrussee/caveman","apps":["agy","claude","codex","opencode"]},

@@ -40,6 +40,11 @@ When the user requests a new skill, decide where to create it based on scope:
 - **Global, user or workspace-scoped skill (default)** → create as a plugin under `./plugins/<skill-name>/` and list
   it in the marketplace; the user installs it in CC Switch once it is pushed.
 - **Project-scoped skill** → create under `./.agents/skills/`.
+- **Private skill** → create as a plugin under
+  `~/.agents/private-plugins/<skill-name>/`, laid out like the ones in `./plugins/`, and link its skill folder into
+  `~/.cc-switch/skills/`; the user imports it in CC Switch once and turns it on for each app there. Nothing in this
+  repository names it. The first one that ships hooks turns `~/.agents/private-plugins/` into a local marketplace to
+  install it from.
 
 ## Repository Layout
 
