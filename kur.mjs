@@ -186,6 +186,11 @@ const agyCatalog = {
   ],
   retiredPluginIds: [],
 };
+const pluginApps = [
+  { appCommand: 'claude', listAppPlugins: listClaudePlugins, listMissingPluginIds: listMissingClaudePluginIds, installAppPlugins: installClaudePlugins },
+  { appCommand: 'codex', listAppPlugins: listCodexPlugins, listMissingPluginIds: listMissingCodexPluginIds, installAppPlugins: installCodexPlugins },
+  { appCommand: 'agy', listAppPlugins: listAgyPlugins, listMissingPluginIds: listMissingAgyPluginIds, installAppPlugins: installAgyPlugins },
+];
 
 const windowsPathScript =
   "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')";
@@ -200,6 +205,7 @@ const answerOptions = [
     answerOptionName: 'claude-settings',
     answerOptionHelp: '~/.claude/settings.json içinde şablondan farklı ayarları şablonla değiştirir, no derse yalnızca eksikleri ekler',
   },
+  { answerOptionName: 'missing-plugins', answerOptionHelp: 'eksik pluginleri kurar' },
   { answerOptionName: 'missing-tools', answerOptionHelp: 'eksik araçları kurar' },
   { answerOptionName: 'repo-hooks', answerOptionHelp: "macOS'ta bu reponun git hook'larını açar, varsayılan yanıtı no" },
   { answerOptionName: 'retired-plugins', answerOptionHelp: "artık kullanılmayan pluginleri ve Codex'te başka marketplace'ten gelmiş kopyaları kaldırır" },
@@ -518,6 +524,10 @@ function listClaudePlugins() {
   return readPluginCommandList('claude', ['list'], 'plugins')?.filter((claudePlugin) => claudePlugin.scope === 'user') ?? null;
 }
 
+function listAgyPlugins() {
+  return readPluginCommandList('agy', ['list'], 'plugins');
+}
+
 function listCodexPlugins() {
   const codexPluginLists = listMarketplaces('codex')?.map((marketplace) =>
     readPluginCommandList('codex', ['list', '--marketplace', marketplace.name], 'installed'),
@@ -580,19 +590,19 @@ async function removeRetiredPlugins(appCommand, retiredPluginIds, installedPlugi
   }
 }
 
-async function installClaudePlugins() {
-  if (!isAppPresent('claude', 'claude pluginleri')) return;
-  const claudePlugins = listClaudePlugins();
-  if (!claudePlugins) {
-    reportInstallFailure('claude plugin listesi okunamadı');
-    return;
-  }
+function listMissingClaudePluginIds(claudePlugins) {
+  const installedPluginNames = new Set(claudePlugins.map((claudePlugin) => readPluginName(claudePlugin.id)));
+  return claudeCatalog.pluginIds.filter((pluginId) => !installedPluginNames.has(readPluginName(pluginId)));
+}
+
+async function installClaudePlugins(claudePlugins, isInstallApproved) {
+  const missingPluginIds = listMissingClaudePluginIds(claudePlugins);
+  if (isInstallApproved) addMarketplaces('claude', claudeCatalog.marketplaces);
   const installedPluginIds = claudePlugins.map((claudePlugin) => claudePlugin.id);
-  addMarketplaces('claude', claudeCatalog.marketplaces);
   await removeRetiredPlugins('claude', claudeCatalog.retiredPluginIds, installedPluginIds, removeClaudePlugin);
-  const installedPluginNames = new Set(installedPluginIds.map(readPluginName));
   for (const pluginId of claudeCatalog.pluginIds) {
-    installPlugin(`claude ${pluginId}`, installedPluginNames.has(readPluginName(pluginId)), ['claude', 'plugin', 'install', pluginId, '--scope', 'user']);
+    const isInstalled = !missingPluginIds.includes(pluginId);
+    if (isInstalled || isInstallApproved) installPlugin(`claude ${pluginId}`, isInstalled, ['claude', 'plugin', 'install', pluginId, '--scope', 'user']);
   }
 }
 
@@ -606,20 +616,25 @@ function removeCodexPlugin(pluginId) {
   if (removePlugin(`codex ${pluginId}`, ['codex', 'plugin', 'remove', pluginId])) blockCodexPluginImport(pluginId);
 }
 
-async function installCodexPlugins() {
-  if (!isAppPresent('codex', 'codex pluginleri')) return;
-  const codexPlugins = listCodexPlugins();
-  if (!codexPlugins) {
-    reportInstallFailure('codex plugin listesi okunamadı');
-    return;
-  }
+function listCodexPluginCopyIds(codexPlugins, pluginId) {
+  return codexPlugins
+    .filter((codexPlugin) => codexPlugin.name === readPluginName(pluginId) && codexPlugin.pluginId !== pluginId && codexPlugin.enabled !== false)
+    .map((codexPlugin) => codexPlugin.pluginId);
+}
+
+function listMissingCodexPluginIds(codexPlugins) {
+  const installedPluginIds = codexPlugins.map((codexPlugin) => codexPlugin.pluginId);
+  return codexCatalog.pluginIds.filter((pluginId) => !installedPluginIds.includes(pluginId) && listCodexPluginCopyIds(codexPlugins, pluginId).length === 0);
+}
+
+async function installCodexPlugins(codexPlugins, isInstallApproved) {
+  const missingPluginIds = listMissingCodexPluginIds(codexPlugins);
   const installedPluginIds = codexPlugins.map((codexPlugin) => codexPlugin.pluginId);
   await removeRetiredPlugins('codex', codexCatalog.retiredPluginIds, installedPluginIds, removeCodexPlugin);
   for (const pluginId of codexCatalog.pluginIds) {
+    if (!isInstallApproved && missingPluginIds.includes(pluginId)) continue;
     const isInstalled = installedPluginIds.includes(pluginId);
-    const copyPluginIds = codexPlugins
-      .filter((codexPlugin) => codexPlugin.name === readPluginName(pluginId) && codexPlugin.pluginId !== pluginId && codexPlugin.enabled !== false)
-      .map((codexPlugin) => codexPlugin.pluginId);
+    const copyPluginIds = listCodexPluginCopyIds(codexPlugins, pluginId);
     const copyPluginsText = copyPluginIds.join(', ');
     if (copyPluginIds.length > 0 && !(await askYesNo(`codex ${copyPluginsText} kaldırılıp yerine ${pluginId} kurulsun mu?`, 'retired-plugins'))) {
       printStatus('keep', `codex ${copyPluginsText}`);
@@ -631,18 +646,40 @@ async function installCodexPlugins() {
   }
 }
 
-async function installAgyPlugins() {
-  if (!isAppPresent('agy', 'agy pluginleri')) return;
-  const agyPlugins = readPluginCommandList('agy', ['list'], 'plugins');
-  if (!agyPlugins) {
-    reportInstallFailure('agy plugin listesi okunamadı');
-    return;
-  }
+function listMissingAgyPluginIds(agyPlugins) {
+  const installedPluginIds = agyPlugins.map((agyPlugin) => agyPlugin.name);
+  return agyCatalog.plugins.map(({ pluginId }) => pluginId).filter((pluginId) => !installedPluginIds.includes(pluginId));
+}
+
+async function installAgyPlugins(agyPlugins, isInstallApproved) {
+  const missingPluginIds = listMissingAgyPluginIds(agyPlugins);
   const installedPluginIds = agyPlugins.map((agyPlugin) => agyPlugin.name);
   await removeRetiredPlugins('agy', agyCatalog.retiredPluginIds, installedPluginIds, removeAgyPlugin);
   for (const { pluginId, pluginSource } of agyCatalog.plugins) {
+    if (!isInstallApproved && missingPluginIds.includes(pluginId)) continue;
     installPlugin(`agy ${pluginId}`, false, ['agy', 'plugin', 'install', pluginSource]);
   }
+}
+
+function readPluginPlan({ appCommand, listAppPlugins, listMissingPluginIds, installAppPlugins }) {
+  if (!isAppPresent(appCommand, `${appCommand} pluginleri`)) return null;
+  const appPlugins = listAppPlugins();
+  if (!appPlugins) {
+    reportInstallFailure(`${appCommand} plugin listesi okunamadı`);
+    return null;
+  }
+  return { appCommand, appPlugins, installAppPlugins, missingPluginIds: listMissingPluginIds(appPlugins) };
+}
+
+async function installPlugins() {
+  const pluginPlans = pluginApps.map(readPluginPlan).filter(Boolean);
+  const missingPluginsText = pluginPlans
+    .filter(({ missingPluginIds }) => missingPluginIds.length > 0)
+    .map(({ appCommand, missingPluginIds }) => `${appCommand} için ${missingPluginIds.map(readPluginName).join(', ')}`)
+    .join('; ');
+  const isInstallApproved = missingPluginsText === '' || (await askYesNo(`Eksik pluginler: ${missingPluginsText}. Kurulsun mu?`, 'missing-plugins'));
+  if (!isInstallApproved) setupNotes.push(`Eksik pluginler kurulmadı (${missingPluginsText}), kurmak için bu scripti yeniden çalıştır`);
+  for (const { appPlugins, installAppPlugins } of pluginPlans) await installAppPlugins(appPlugins, isInstallApproved);
 }
 
 function isPlainObject(settingValue) {
@@ -760,6 +797,7 @@ function formatHelpText() {
     '',
     'Bir şey kurmadan, kaldırmadan ya da var olan bir değeri değiştirmeden önce Y/n diye sorar. Terminal yoksa',
     "(örneğin onu bir ajan çalıştırıyorsa) soramaz ve yes sayar. Yalnızca repo-hooks sorusunun varsayılanı no'dur.",
+    "agent-reach kanallarını eşitlerken ve agy'de kurulu pluginleri yenilerken sormaz.",
     'Bir soruyu önceden yanıtlamak için seçeneğini ver:',
     '',
     ...helpRows.map(([helpOptionText, helpDescription]) => `  ${helpOptionText.padEnd(helpColumnWidth)}  ${helpDescription}`),
@@ -806,9 +844,7 @@ const isToolInstallApproved =
 for (const tool of tools) installTool(tool, isToolInstallApproved);
 if (declinedToolCommands.length > 0) setupNotes.push(`${declinedToolCommands.join(', ')} kurulmadı, kurmak için bu scripti yeniden çalıştır`);
 syncAgentReachChannels();
-await installClaudePlugins();
-await installCodexPlugins();
-await installAgyPlugins();
+await installPlugins();
 printManualSteps();
 
 process.exitCode = linkFailureCount + installFailureCount > 0 ? 1 : 0;
