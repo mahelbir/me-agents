@@ -65,7 +65,7 @@
     {
       "name": "md-improve",
       "source": "./plugins/md-improve",
-      "description": "Audits a project's AGENTS.md and CLAUDE.md files against a rubric and the real code, then applies targeted edits. Its hook adds the AGENTS.md writing guide before each write to an instruction file.",
+      "description": "Audits a project's AGENTS.md and CLAUDE.md files against a rubric and the real code, then applies targeted edits.",
       "category": "productivity"
     }
   ]

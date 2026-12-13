@@ -1,7 +1,7 @@
 {
   "name": "md-improve",
-  "version": "1.0.0",
-  "description": "Audits and improves the agent instruction files a project already has (AGENTS.md, CLAUDE.md and their .local variants, in any folder): scores each file against a quality rubric, checks its commands and architecture notes against the code, adds what changed in the session and applies targeted edits. Its hook adds the AGENTS.md writing guide before each write to an instruction file.",
+  "version": "2.0.0",
+  "description": "Audits and improves the agent instruction files a project already has (AGENTS.md, CLAUDE.md and their .local variants, in any folder): scores each file against a quality rubric, checks its commands and architecture notes against the code, adds what changed in the session and applies targeted edits.",
   "author": {
     "name": "Mahmuthan Elbir",
     "url": "https://github.com/mahelbir"
