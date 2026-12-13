@@ -1,7 +1,7 @@
 {
   "name": "review-me",
-  "version": "1.0.0",
-  "description": "Reviews your changes, a branch or a pull request with two independent reviewers, merges what they find and labels each finding Fix, Optional or Not needed. By default it decides each finding on its own and fixes and tests it; in balanced mode it asks you about conflicts, and in ask mode about every finding.",
+  "version": "2.0.0",
+  "description": "Reviews your changes, a branch or a pull request with independent reviewers, merges what they find and labels each finding Fix, Optional or Not needed. By default it decides each finding on its own and fixes and tests it; in balanced mode it asks you about conflicts, and in ask mode about every finding.",
   "author": {
     "name": "Mahmuthan Elbir",
     "url": "https://github.com/mahelbir"

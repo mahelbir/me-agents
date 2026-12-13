@@ -1,27 +1,27 @@
 ---
 name: review-me
-description: Review code changes with two independent reviewers, merge and label the findings Fix, Optional or Not needed, then fix and test them on their own by default, or after the user's answers in balanced and ask modes. Use when the user asks for a review of their changes, a branch or a PR, or when a run the user set up reaches its end-of-work review.
-argument-hint: "[target] [level] [neon] [auto | balanced | ask] [notes]"
+description: Review code changes with independent reviewers, merge and label the findings Fix, Optional or Not needed, then fix and test them on their own by default, or after the user's answers in balanced and ask modes. Use when the user asks for a review of their changes, a branch or a PR, or when a run the user set up reaches its end-of-work review.
+argument-hint: "[target] [level] [model] [auto | balanced | ask] [notes]"
 allowed-tools: Skill
 ---
 
 # Review me
 
-Two reviewers read the same changes on their own. You merge what they find, label every finding, let the user decide the findings that need a human, then fix and test. The goal is a **deeper** project, not a **bigger** one: a finding earns a fix when it makes the code more correct or simpler, not when it only adds surface.
+Independent reviewers read the changes without this chat. You merge what they find, label every finding, let the user decide the findings that need a human, then fix and test. The goal is a **deeper** project, not a **bigger** one: a finding earns a fix when it makes the code more correct or simpler, not when it only adds surface.
 
 ## Read the request
 
-The text after `/review-me` is free text. When you start the skill yourself, that text is your args: put in them the target, level and mode the user asked for in this chat.
+The text after `/review-me` is free text. When you start the skill yourself, that text is your args: put in them the target, level, model and mode the user asked for in this chat.
 
 - **Target:** a PR number, a branch or a path. Without one, review the default scope.
-- **Level:** `low`, `medium`, `high`, `xhigh` or `max`. Without one, use `medium`.
+- **Level:** `low`, `medium`, `high`, `xhigh` or `max`. Without one, use the harness default in [Review](#steps).
+- **Model:** another model for the reviewing subagent. Without one, use the harness default in [Review](#steps).
 - **Mode:** auto, balanced or ask, in any wording. See [Modes](#modes).
-- **Neon:** a request for Antigravity's default model, today Gemini 4 Neon, in any wording. See [Review](#steps).
 - Anything else is a note for the reviewers or for you.
 
-**Default scope** is the one `code-review` uses on its own: the branch's changes against `origin/HEAD`, plus uncommitted changes. Without `origin/HEAD`, it is the uncommitted changes alone. New files that git does not track yet belong to it too. List them with `git ls-files --others --exclude-standard` and mark them with `git add -N -- <files>`, so both reviewers see them in `git diff HEAD`. Remove the marks with `git reset -q -- <files>` after the last review is back, retries included.
+**Default scope** is the one `code-review` uses on its own: the branch's changes against `origin/HEAD`, plus uncommitted changes. Without `origin/HEAD`, it is the uncommitted changes alone. New files that git does not track yet belong to it too. List them with `git ls-files --others --exclude-standard` and mark them with `git add -N -- <files>`, so every reviewer sees them in `git diff HEAD`. Remove the marks with `git reset -q -- <files>` after the last review is back, retries included.
 
-**Repo:** both reviewers work on the repo under review. When that repo is not the session's working directory, pass its path to `code-review` as the target, and name it in the reviewer brief.
+**Repo:** every reviewer works on the repo under review. When that repo is not the session's working directory, pass its path to `code-review` as the target, and name it in the reviewer brief.
 
 ## Modes
 
@@ -33,17 +33,22 @@ Decision tables, approved plans and other chat leave the mode as it is.
 
 ## Steps
 
-1. **Review.** Send both calls in one message, so they run at the same time on the same scope:
-   - Skill `code-review` with args `<level>`, followed by the target when the user gave one.
-   - Agent with `subagent_type: "general-purpose"`, `model: "opus"`, `effort: "<level>"` and the [reviewer brief](#reviewer-brief). It starts without the chat history. When the user asks for Neon, run the agy reviewer in its place.
+1. **Review.** The reviewers depend on the harness. A level or model the user names replaces the default below.
 
-   Without the `code-review` skill, run the agent alone. Without subagents, review the scope yourself.
+   **Claude Code:** the level is `medium`. Raise it to `high` only for a concrete risk you can name in the diff, with its place and what would go wrong, such as two writers on one record, a permission check that moved, or a path that can lose data. A large diff without such a risk stays at `medium`. The report gives the level, and for `high` the risk behind it.
 
-   In Antigravity, which has no `code-review`, run the agy reviewer alone.
+   Send both calls in one message, at that level, so they run at the same time on the same scope:
+   - The built-in `code-review` skill with args `<level>`, followed by the target when the user gave one. When it is missing, run the agent alone.
+   - Agent with `subagent_type: "general-purpose"`, `model: "opus"`, `effort: "<level>"` and the [reviewer brief](#reviewer-brief). It starts without the chat history.
 
-   The **agy reviewer** is the command `agy -p "<reviewer brief>" --model <model>`, run from the repo under review as a background command that notifies you when it exits. `<model>` is Antigravity's default model at the review level, as `agy models` names it: today `gemini-4-neon-<level>`. When that model lacks the level, use its highest one; today Neon has no `max`, so `max` runs as `xhigh`. Its output is the reviewer's findings.
+   **Any other harness:** start a single subagent with the [reviewer brief](#reviewer-brief), on this session's own model.
+   - **Antigravity:** `invoke_subagent` with `TypeName: "self"`, which can run `git diff`, and `Model: "inherit"`. It runs at this session's effort, because the call cannot set one.
+   - **OpenCode:** the `subagent` tool with `model` set to this session's model at its highest effort variant, as `provider/model#variant`. Running this skill is the user's request for that variant. A model without variants runs as it is.
+   - **Elsewhere:** the subagent inherits this session's model and effort.
 
-   Hand the agy reviewer its changes as a file: before you run it, write the scope's diff with `-U10` to one file in the OS temp folder (for example `git diff -U10 origin/HEAD...HEAD` and `git diff -U10 HEAD`, or `gh pr diff 123`), and in its brief replace "Get the changes with: …" by "Read the changes from: `<file>`". Headless `agy` can deny a shell command it needs approval for and still report success, so a reviewer that fetches its own diff may review nothing.
+   When the harness cannot set a level the user named, say so in the report. Without subagents, review the scope yourself.
+
+   In every harness, a plugin's `code-review`, such as `mattpocock-skills:code-review`, is a different review and does not replace a reviewer.
 2. **Merge.** Pool the findings and merge duplicates (same defect, same place). Split a finding that holds two separate changes, so each change gets its own label. Leave out which reviewer found what. Give each finding a [label](#labels).
 3. **Route** each finding:
    - **Unasked:** its fix changes only test files, as the project lays them out (test folders, `*.test.*` or `*.spec.*` files, fixtures). In balanced mode, every finding except a conflict is unasked too, and in auto every finding is. The label decides: fix Fix and Optional findings, and leave Not needed findings. In auto, the common view settles each conflict.

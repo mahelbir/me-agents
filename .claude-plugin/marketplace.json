@@ -35,7 +35,7 @@
     {
       "name": "review-me",
       "source": "./plugins/review-me",
-      "description": "Reviews your changes with two independent reviewers, labels each finding Fix, Optional or Not needed, and fixes them on its own or after your answers.",
+      "description": "Reviews your changes with independent reviewers, labels each finding Fix, Optional or Not needed, and fixes them on its own or after your answers.",
       "category": "development"
     },
     {
