@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Usage: run `node imgbb.mjs --help` before anything else.
+// Agents: to use this script, run `node imgbb.mjs --help` instead of reading this file.
 import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';

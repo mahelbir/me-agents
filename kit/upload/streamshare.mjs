@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Usage: run `node streamshare.mjs --help` before anything else.
+// Agents: to use this script, run `node streamshare.mjs --help` instead of reading this file.
 import { createReadStream } from 'node:fs';
 import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';

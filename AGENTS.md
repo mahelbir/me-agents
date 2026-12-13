@@ -57,5 +57,5 @@ When the user requests a new skill, decide where to create it based on scope:
   a side effect of another install: it is a manual step, and the tools that build on it install once it is there.
   Anything that installs, removes or overwrites a value already set asks Y/n first, once per kind of change; without a
   terminal to ask, the answer is yes. Agent Reach's channels follow the script's list without asking. Each kind of
-  change has a command-line option that answers it ahead, listed by `node kur.mjs --help`: run that rather than
-  reading the script.
+  change has a command-line option that answers it ahead, listed by `node kur.mjs --help`: to use the script, run
+  that rather than reading it.

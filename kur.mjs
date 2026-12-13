@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Agents: run `node kur.mjs --help` instead of reading this file.
+// Agents: to use this script, run `node kur.mjs --help` instead of reading this file.
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';

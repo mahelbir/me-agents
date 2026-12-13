@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Usage: run `node yedek.mjs --help` before anything else.
+// Agents: to use this script, run `node yedek.mjs --help` instead of reading this file.
 import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
