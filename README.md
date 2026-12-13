@@ -20,3 +20,8 @@ install the plugins. It runs the same commands.
 Switch, then install the skills you want. CC Switch syncs them to Claude Code, Codex and the other apps it manages, and
 its update button pulls new versions. CC Switch has no command for adding a repository, so you add it in the app
 yourself.
+
+## Skills I use
+
+[`kit/cc-switch/skills.json`](kit/cc-switch/skills.json) lists every skill I have installed in CC Switch, from this
+repository and others, with a link to its source and the apps it's turned on for.

@@ -34,6 +34,7 @@ const codexConfigPath = join(process.env.CODEX_HOME ?? join(homePath, '.codex'),
 const userBinPath = join(homePath, '.local', 'bin');
 const codexAppCommandPath = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
 
+const repoHooksPath = '.githooks';
 const repoMarketplaceName = 'me-agents';
 const repoModsPath = join(repoPath, 'mods');
 const repoPluginsPath = join(repoPath, 'plugins');
@@ -200,6 +201,7 @@ const answerOptions = [
     answerOptionHelp: '~/.claude/settings.json içinde şablondan farklı ayarları şablonla değiştirir, no derse yalnızca eksikleri ekler',
   },
   { answerOptionName: 'missing-tools', answerOptionHelp: 'eksik araçları kurar' },
+  { answerOptionName: 'repo-hooks', answerOptionHelp: "macOS'ta bu reponun git hook'larını açar, varsayılan yanıtı no" },
   { answerOptionName: 'retired-plugins', answerOptionHelp: "artık kullanılmayan pluginleri ve Codex'te başka marketplace'ten gelmiş kopyaları kaldırır" },
 ];
 const answerOptionValues = ['yes', 'no'];
@@ -326,6 +328,27 @@ function refreshPath() {
     const goPathRun = runCommand(['go', 'env', 'GOPATH'], 'pipe');
     if (goPathRun.status === 0) addPathEntries([join(goPathRun.stdout.trim(), 'bin')]);
   }
+}
+
+async function enableRepoHooks() {
+  if (process.platform !== 'darwin' || !existsSync(join(repoPath, '.git'))) return;
+  const repoHooksLabel = `git hook'ları ${repoHooksPath}`;
+  const gitConfigCommand = ['git', '-C', repoPath, 'config'];
+  const currentHooksPath = runCommand([...gitConfigCommand, '--get', 'core.hooksPath'], 'pipe').stdout?.trim();
+  if (currentHooksPath === repoHooksPath) {
+    printStatus('ok', repoHooksLabel);
+    return;
+  }
+  if (currentHooksPath) {
+    setupNotes.push(`${repoHooksLabel}: git şu an ${currentHooksPath} klasörünü kullanıyor, değiştirmek için repoda git config core.hooksPath ${repoHooksPath} çalıştır`);
+    return;
+  }
+  if (!(await askYesNo("Bu repodaki her commit'e CC Switch skill listesini ekleyen git hook'u açılsın mı?", 'repo-hooks', false))) {
+    printStatus('skip', repoHooksLabel);
+    return;
+  }
+  printStatus('setup', repoHooksLabel);
+  if (runCommand([...gitConfigCommand, 'core.hooksPath', repoHooksPath]).status !== 0) reportInstallFailure(`${repoHooksLabel} açılamadı`);
 }
 
 function listDesktopAppSteps() {
@@ -648,20 +671,20 @@ function readJsonFile(filePath) {
   return JSON.parse(fileText.charCodeAt(0) === 0xfeff ? fileText.slice(1) : fileText);
 }
 
-async function askYesNo(questionText, answerOptionName) {
+async function askYesNo(questionText, answerOptionName, isYesDefault = true) {
   const answerOptionValue = commandOptions[answerOptionName];
   if (answerOptionValue !== undefined) {
     console.log(`${questionText} ${answerOptionValue} (--${answerOptionName})`);
     return answerOptionValue === 'yes';
   }
   if (!process.stdin.isTTY) {
-    console.log(`${questionText} yes (terminal yok)`);
-    return true;
+    console.log(`${questionText} ${isYesDefault ? 'yes' : 'no'} (terminal yok)`);
+    return isYesDefault;
   }
   const questionInterface = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    const answerText = (await questionInterface.question(`${questionText} [Y/n] `)).trim().toLowerCase();
-    return ['', 'y', 'yes', 'e', 'evet'].includes(answerText);
+    const answerText = (await questionInterface.question(`${questionText} ${isYesDefault ? '[Y/n]' : '[y/N]'} `)).trim().toLowerCase();
+    return answerText === '' ? isYesDefault : ['y', 'yes', 'e', 'evet'].includes(answerText);
   } catch {
     console.log('');
     return false;
@@ -736,7 +759,8 @@ function formatHelpText() {
     'claude yoksa Claude ayar şablonunu ve LSP araçlarını da atlar.',
     '',
     'Bir şey kurmadan, kaldırmadan ya da var olan bir değeri değiştirmeden önce Y/n diye sorar. Terminal yoksa',
-    '(örneğin onu bir ajan çalıştırıyorsa) soramaz ve yes sayar. Bir soruyu önceden yanıtlamak için seçeneğini ver:',
+    "(örneğin onu bir ajan çalıştırıyorsa) soramaz ve yes sayar. Yalnızca repo-hooks sorusunun varsayılanı no'dur.",
+    'Bir soruyu önceden yanıtlamak için seçeneğini ver:',
     '',
     ...helpRows.map(([helpOptionText, helpDescription]) => `  ${helpOptionText.padEnd(helpColumnWidth)}  ${helpDescription}`),
   ].join('\n');
@@ -770,6 +794,7 @@ if (commandOptions.help) {
 }
 
 createLink(agentsKitPath, repoKitPath);
+await enableRepoHooks();
 
 refreshPath();
 if (!hasCommand('codex') && existsSync(codexAppCommandPath)) createLink(join(userBinPath, 'codex'), codexAppCommandPath);
