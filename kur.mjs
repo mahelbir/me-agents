@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Agents: to use this script, run `node kur.mjs --help` instead of reading this file.
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -17,6 +17,7 @@ const settingsTemplates = [
     templatePath: join(repoKitPath, 'claude', 'settings.json'),
     settingsPath: join(homePath, '.claude', 'settings.json'),
     answerOptionName: 'claude-settings',
+    appCommand: 'claude',
   },
   {
     templatePath: join(repoKitPath, 'cc-switch', 'settings.json'),
@@ -27,20 +28,16 @@ const settingsTemplates = [
     confirmQuestion: 'CC Switch ayarları kit/cc-switch/settings.json şablonundan uygulansın mı?',
   },
 ];
-const repoPluginsPath = join(repoPath, 'plugins');
 const agentsKitPath = join(homePath, '.agents', 'kit');
 const ccSwitchSkillsPath = join(homePath, '.cc-switch', 'skills');
+const codexConfigPath = join(process.env.CODEX_HOME ?? join(homePath, '.codex'), 'config.toml');
+const userBinPath = join(homePath, '.local', 'bin');
+const codexAppCommandPath = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
 
 const repoMarketplaceName = 'me-agents';
 const repoModsPath = join(repoPath, 'mods');
-const pluginMarketplaces = [
-  { marketplaceName: repoMarketplaceName, marketplaceSource: repoPath },
-  { marketplaceName: 'claude-code-warp', marketplaceSource: 'warpdotdev/claude-code-warp' },
-  { marketplaceName: 'typescript-native-lsp', marketplaceSource: 'rubberduck-studio/typescript-native-lsp@v2.2.0' },
-];
+const repoPluginsPath = join(repoPath, 'plugins');
 const typescriptPluginId = 'typescript-native-lsp@typescript-native-lsp';
-const extraPluginIds = ['mattpocock-skills@claude-plugins-official', 'warp@claude-code-warp'];
-const retiredPluginIds = ['typescript-lsp@claude-plugins-official'];
 const toolPrerequisites = {
   java: { prerequisiteLabel: 'Java (https://adoptium.net)', checkCommand: ['java', '-version'] },
   python: { prerequisiteLabel: 'Python 3.10+ (https://www.python.org/downloads)', checkCommand: [isWindows ? 'python' : 'python3', '--version'] },
@@ -156,6 +153,39 @@ const lspServers = [
   { pluginId: typescriptPluginId, toolCommand: 'typescript-language-server', installCommands: { any: buildNpmCommand('typescript-language-server') } },
 ];
 
+const repoMarketplace = { marketplaceName: repoMarketplaceName, marketplaceSource: repoPath };
+const buildRepoPluginId = (pluginName) => `${pluginName}@${repoMarketplaceName}`;
+const repoModIds = listDirectoryNames(repoModsPath, '.claude-plugin', 'plugin.json').map(buildRepoPluginId);
+const repoHookPluginNames = listDirectoryNames(repoPluginsPath, 'hooks', 'hooks.json');
+const repoHookPluginIds = repoHookPluginNames.map(buildRepoPluginId);
+const claudeCatalog = {
+  marketplaces: [
+    repoMarketplace,
+    { marketplaceName: 'claude-code-warp', marketplaceSource: 'warpdotdev/claude-code-warp' },
+    { marketplaceName: 'typescript-native-lsp', marketplaceSource: 'rubberduck-studio/typescript-native-lsp@v2.2.0' },
+  ],
+  pluginIds: [
+    ...new Set(lspServers.map(({ pluginId }) => pluginId)),
+    ...repoModIds,
+    ...repoHookPluginIds,
+    'mattpocock-skills@claude-plugins-official',
+    'warp@claude-code-warp',
+  ],
+  retiredPluginIds: ['typescript-lsp@claude-plugins-official'],
+};
+const codexCatalog = {
+  marketplaces: [repoMarketplace, { marketplaceName: 'mattpocock', marketplaceSource: 'mattpocock/skills' }],
+  pluginIds: [...repoHookPluginIds, 'mattpocock-skills@mattpocock'],
+  retiredPluginIds: [],
+};
+const agyCatalog = {
+  plugins: [
+    ...repoHookPluginNames.map((pluginName) => ({ pluginId: pluginName, pluginSource: join(repoPluginsPath, pluginName) })),
+    { pluginId: 'mattpocock-skills', pluginSource: 'https://github.com/mattpocock/skills' },
+  ],
+  retiredPluginIds: [],
+};
+
 const windowsPathScript =
   "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')";
 const desktopApps = [
@@ -170,7 +200,7 @@ const answerOptions = [
     answerOptionHelp: '~/.claude/settings.json içinde şablondan farklı ayarları şablonla değiştirir, no derse yalnızca eksikleri ekler',
   },
   { answerOptionName: 'missing-tools', answerOptionHelp: 'eksik araçları kurar' },
-  { answerOptionName: 'retired-plugins', answerOptionHelp: 'artık kullanılmayan pluginleri kaldırır' },
+  { answerOptionName: 'retired-plugins', answerOptionHelp: "artık kullanılmayan pluginleri ve Codex'te başka marketplace'ten gelmiş kopyaları kaldırır" },
 ];
 const answerOptionValues = ['yes', 'no'];
 
@@ -233,7 +263,7 @@ function reportLinkFailure(message) {
   linkFailureCount += 1;
 }
 
-function linkDirectory(linkPath, targetPath) {
+function createLink(linkPath, targetPath) {
   const linkStat = readLinkStat(linkPath);
   if (linkStat && !linkStat.isSymbolicLink()) {
     reportLinkFailure(`${linkPath} bağlantı değil, onu başka yere taşıyıp bu scripti yeniden çalıştır`);
@@ -260,14 +290,6 @@ function listDirectoryNames(parentPath, ...markerPathParts) {
     .map((directoryEntry) => directoryEntry.name);
 }
 
-function listRepoPluginNames() {
-  return listDirectoryNames(repoPluginsPath, '.claude-plugin', 'plugin.json');
-}
-
-function hasPluginHooks(pluginName) {
-  return existsSync(join(repoPluginsPath, pluginName, 'hooks', 'hooks.json'));
-}
-
 function runCommand(commandParts, stdio = 'inherit', commandEnv = {}) {
   const [command, ...args] = commandParts;
   return spawnSync(command, args, { stdio, env: { ...process.env, ...commandEnv }, shell: isWindows, encoding: 'utf8' });
@@ -275,6 +297,12 @@ function runCommand(commandParts, stdio = 'inherit', commandEnv = {}) {
 
 function hasCommand(command) {
   return runCommand([isWindows ? 'where' : 'which', command], 'ignore').status === 0;
+}
+
+function isAppPresent(appCommand, skippedLabel) {
+  if (hasCommand(appCommand)) return true;
+  printStatus('skip', `${skippedLabel}, ${appCommand} komutu yok`);
+  return false;
 }
 
 function reportInstallFailure(message) {
@@ -289,7 +317,7 @@ function addPathEntries(pathEntries) {
 }
 
 function refreshPath() {
-  addPathEntries([join(homePath, '.cargo', 'bin'), join(homePath, '.local', 'bin')]);
+  addPathEntries([join(homePath, '.cargo', 'bin'), userBinPath]);
   if (isWindows) {
     const windowsPathRun = runCommand(['powershell', '-NoProfile', '-Command', windowsPathScript], 'pipe');
     if (windowsPathRun.status === 0) addPathEntries(windowsPathRun.stdout.trim().split(';'));
@@ -448,60 +476,149 @@ function syncAgentReachChannels() {
   }
 }
 
-function listInstalledPluginIds() {
-  const pluginListRun = runCommand(['claude', 'plugin', 'list', '--json'], 'pipe');
-  if (pluginListRun.status !== 0) return null;
-  const pluginList = JSON.parse(pluginListRun.stdout);
-  return new Set((Array.isArray(pluginList) ? pluginList : pluginList.plugins ?? []).filter((plugin) => plugin.scope === 'user').map((plugin) => plugin.id));
-}
-
-function listRepoModNames() {
-  return listDirectoryNames(repoModsPath, '.claude-plugin', 'plugin.json');
-}
-
-function addPluginMarketplaces() {
-  const marketplaceListRun = runCommand(['claude', 'plugin', 'marketplace', 'list', '--json'], 'pipe');
-  if (marketplaceListRun.status !== 0) return;
-  const marketplaceList = JSON.parse(marketplaceListRun.stdout);
-  const marketplaceNames = new Set((Array.isArray(marketplaceList) ? marketplaceList : marketplaceList.marketplaces ?? []).map((marketplace) => marketplace.name));
-  for (const { marketplaceName, marketplaceSource } of pluginMarketplaces) {
-    if (marketplaceNames.has(marketplaceName)) {
-      printStatus('ok', `marketplace ${marketplaceName}`);
-      continue;
-    }
-    printStatus('install', `marketplace ${marketplaceName}`);
-    if (runCommand(['claude', 'plugin', 'marketplace', 'add', marketplaceSource]).status !== 0) reportInstallFailure(`marketplace ${marketplaceName} eklenemedi`);
+function readPluginCommandList(clientCommand, listArgs, listFieldName) {
+  const pluginCommandRun = runCommand([clientCommand, 'plugin', ...listArgs, '--json'], 'pipe');
+  if (pluginCommandRun.status !== 0) return null;
+  try {
+    const pluginCommandReply = JSON.parse(pluginCommandRun.stdout);
+    return Array.isArray(pluginCommandReply) ? pluginCommandReply : pluginCommandReply[listFieldName] ?? [];
+  } catch {
+    return null;
   }
 }
 
-async function installPlugins() {
-  const installedPluginIds = listInstalledPluginIds();
-  if (!installedPluginIds) {
-    reportInstallFailure("claude PATH'te yok, pluginler kurulmadı");
+function listMarketplaces(clientCommand) {
+  return readPluginCommandList(clientCommand, ['marketplace', 'list'], 'marketplaces');
+}
+
+function listClaudePlugins() {
+  return readPluginCommandList('claude', ['list'], 'plugins')?.filter((claudePlugin) => claudePlugin.scope === 'user') ?? null;
+}
+
+function listCodexPlugins() {
+  const codexPluginLists = listMarketplaces('codex')?.map((marketplace) =>
+    readPluginCommandList('codex', ['list', '--marketplace', marketplace.name], 'installed'),
+  );
+  return codexPluginLists?.every(Boolean) ? codexPluginLists.flat() : null;
+}
+
+function readPluginName(pluginId) {
+  return pluginId.split('@')[0];
+}
+
+function addMarketplaces(clientCommand, marketplaces) {
+  const addedMarketplaces = listMarketplaces(clientCommand);
+  if (!addedMarketplaces) {
+    reportInstallFailure(`${clientCommand} marketplace listesi okunamadı`);
     return;
   }
-  addPluginMarketplaces();
-  for (const pluginId of retiredPluginIds.filter((retiredPluginId) => installedPluginIds.has(retiredPluginId))) {
-    if (!(await askYesNo(`${pluginId} artık kullanılmıyor, kaldırılsın mı?`, 'retired-plugins'))) {
-      printStatus('keep', pluginId);
+  const addedMarketplaceNames = new Set(addedMarketplaces.map((marketplace) => marketplace.name));
+  for (const { marketplaceName, marketplaceSource } of marketplaces) {
+    const marketplaceLabel = `${clientCommand} marketplace ${marketplaceName}`;
+    if (addedMarketplaceNames.has(marketplaceName)) {
+      printStatus('ok', marketplaceLabel);
       continue;
     }
-    printStatus('remove', pluginId);
-    if (runCommand(['claude', 'plugin', 'uninstall', pluginId, '--scope', 'user']).status !== 0) reportInstallFailure(`${pluginId} kaldırılamadı`);
+    printStatus('install', marketplaceLabel);
+    if (runCommand([clientCommand, 'plugin', 'marketplace', 'add', marketplaceSource]).status !== 0) reportInstallFailure(`${marketplaceLabel} eklenemedi`);
   }
-  const pluginIds = new Set([
-    ...lspServers.map(({ pluginId }) => pluginId),
-    ...listRepoModNames().map((modName) => `${modName}@${repoMarketplaceName}`),
-    ...listRepoPluginNames().filter(hasPluginHooks).map((pluginName) => `${pluginName}@${repoMarketplaceName}`),
-    ...extraPluginIds,
-  ]);
-  for (const pluginId of pluginIds) {
-    if (installedPluginIds.has(pluginId)) {
-      printStatus('ok', pluginId);
+}
+
+function installPlugin(pluginLabel, isInstalled, installCommand) {
+  if (isInstalled) {
+    printStatus('ok', pluginLabel);
+    return true;
+  }
+  printStatus('install', pluginLabel);
+  if (runCommand(installCommand).status === 0) return true;
+  reportInstallFailure(`${pluginLabel} kurulamadı`);
+  return false;
+}
+
+function removePlugin(pluginLabel, removeCommand) {
+  printStatus('remove', pluginLabel);
+  if (runCommand(removeCommand).status === 0) return true;
+  reportInstallFailure(`${pluginLabel} kaldırılamadı`);
+  return false;
+}
+
+function removeClaudePlugin(pluginId) {
+  removePlugin(`claude ${pluginId}`, ['claude', 'plugin', 'uninstall', pluginId, '--scope', 'user']);
+}
+
+function removeAgyPlugin(pluginId) {
+  removePlugin(`agy ${pluginId}`, ['agy', 'plugin', 'uninstall', pluginId]);
+}
+
+async function removeRetiredPlugins(appCommand, retiredPluginIds, installedPluginIds, removeAppPlugin) {
+  for (const pluginId of retiredPluginIds.filter((retiredPluginId) => installedPluginIds.includes(retiredPluginId))) {
+    if (await askYesNo(`${appCommand} ${pluginId} artık kullanılmıyor, kaldırılsın mı?`, 'retired-plugins')) removeAppPlugin(pluginId);
+    else printStatus('keep', `${appCommand} ${pluginId}`);
+  }
+}
+
+async function installClaudePlugins() {
+  if (!isAppPresent('claude', 'claude pluginleri')) return;
+  const claudePlugins = listClaudePlugins();
+  if (!claudePlugins) {
+    reportInstallFailure('claude plugin listesi okunamadı');
+    return;
+  }
+  const installedPluginIds = claudePlugins.map((claudePlugin) => claudePlugin.id);
+  addMarketplaces('claude', claudeCatalog.marketplaces);
+  await removeRetiredPlugins('claude', claudeCatalog.retiredPluginIds, installedPluginIds, removeClaudePlugin);
+  const installedPluginNames = new Set(installedPluginIds.map(readPluginName));
+  for (const pluginId of claudeCatalog.pluginIds) {
+    installPlugin(`claude ${pluginId}`, installedPluginNames.has(readPluginName(pluginId)), ['claude', 'plugin', 'install', pluginId, '--scope', 'user']);
+  }
+}
+
+function blockCodexPluginImport(pluginId) {
+  const pluginConfigHeader = `[plugins."${pluginId}"]`;
+  const codexConfigText = existsSync(codexConfigPath) ? readFileSync(codexConfigPath, 'utf8') : '';
+  if (!codexConfigText.includes(pluginConfigHeader)) appendFileSync(codexConfigPath, `\n${pluginConfigHeader}\nenabled = false\n`);
+}
+
+function removeCodexPlugin(pluginId) {
+  if (removePlugin(`codex ${pluginId}`, ['codex', 'plugin', 'remove', pluginId])) blockCodexPluginImport(pluginId);
+}
+
+async function installCodexPlugins() {
+  if (!isAppPresent('codex', 'codex pluginleri')) return;
+  const codexPlugins = listCodexPlugins();
+  if (!codexPlugins) {
+    reportInstallFailure('codex plugin listesi okunamadı');
+    return;
+  }
+  const installedPluginIds = codexPlugins.map((codexPlugin) => codexPlugin.pluginId);
+  await removeRetiredPlugins('codex', codexCatalog.retiredPluginIds, installedPluginIds, removeCodexPlugin);
+  for (const pluginId of codexCatalog.pluginIds) {
+    const isInstalled = installedPluginIds.includes(pluginId);
+    const copyPluginIds = codexPlugins
+      .filter((codexPlugin) => codexPlugin.name === readPluginName(pluginId) && codexPlugin.pluginId !== pluginId && codexPlugin.enabled !== false)
+      .map((codexPlugin) => codexPlugin.pluginId);
+    const copyPluginsText = copyPluginIds.join(', ');
+    if (copyPluginIds.length > 0 && !(await askYesNo(`codex ${copyPluginsText} kaldırılıp yerine ${pluginId} kurulsun mu?`, 'retired-plugins'))) {
+      printStatus('keep', `codex ${copyPluginsText}`);
       continue;
     }
-    printStatus('install', pluginId);
-    if (runCommand(['claude', 'plugin', 'install', pluginId, '--scope', 'user']).status !== 0) reportInstallFailure(`${pluginId} kurulamadı`);
+    const pluginMarketplaces = codexCatalog.marketplaces.filter(({ marketplaceName }) => pluginId.endsWith(`@${marketplaceName}`));
+    if (!isInstalled) addMarketplaces('codex', pluginMarketplaces);
+    if (installPlugin(`codex ${pluginId}`, isInstalled, ['codex', 'plugin', 'add', pluginId])) copyPluginIds.forEach(removeCodexPlugin);
+  }
+}
+
+async function installAgyPlugins() {
+  if (!isAppPresent('agy', 'agy pluginleri')) return;
+  const agyPlugins = readPluginCommandList('agy', ['list'], 'plugins');
+  if (!agyPlugins) {
+    reportInstallFailure('agy plugin listesi okunamadı');
+    return;
+  }
+  const installedPluginIds = agyPlugins.map((agyPlugin) => agyPlugin.name);
+  await removeRetiredPlugins('agy', agyCatalog.retiredPluginIds, installedPluginIds, removeAgyPlugin);
+  for (const { pluginId, pluginSource } of agyCatalog.plugins) {
+    installPlugin(`agy ${pluginId}`, false, ['agy', 'plugin', 'install', pluginSource]);
   }
 }
 
@@ -562,7 +679,8 @@ function listChangedSettingKeys(currentSettings, templateSettings, settingKeyPre
   });
 }
 
-async function applySettingsTemplate({ templatePath, settingsPath, answerOptionName, ownerProcessName, ownerAppName, confirmQuestion }) {
+async function applySettingsTemplate({ templatePath, settingsPath, answerOptionName, appCommand, ownerProcessName, ownerAppName, confirmQuestion }) {
+  if (appCommand && !isAppPresent(appCommand, settingsPath)) return;
   try {
     const { platformSettings = {}, ...sharedSettings } = readJsonFile(templatePath);
     const templateSettings = mergeSettings(sharedSettings, platformSettings[process.platform] ?? {});
@@ -613,6 +731,9 @@ function formatHelpText() {
     '',
     'Makineyi kurar, defalarca çalıştırmak güvenlidir. kit/ klasörünü bağlar, ayar şablonlarını uygular,',
     'eksik araçları ve pluginleri kurar, agent-reach kanallarını listesiyle eşitler, elle yapılacak adımları en sonda yazar.',
+    'codex komutu yoksa ChatGPT uygulamasının içindekini ~/.local/bin klasörüne bağlar.',
+    'claude, codex ve agy komutlarından hangisi varsa onun kendi plugin listesini kurar, olmayanı atlar.',
+    'claude yoksa Claude ayar şablonunu ve LSP araçlarını da atlar.',
     '',
     'Bir şey kurmadan, kaldırmadan ya da var olan bir değeri değiştirmeden önce Y/n diye sorar. Terminal yoksa',
     '(örneğin onu bir ajan çalıştırıyorsa) soramaz ve yes sayar. Bir soruyu önceden yanıtlamak için seçeneğini ver:',
@@ -648,18 +769,21 @@ if (commandOptions.help) {
   process.exit(0);
 }
 
-linkDirectory(agentsKitPath, repoKitPath);
+createLink(agentsKitPath, repoKitPath);
 
-for (const settingsTemplate of settingsTemplates) await applySettingsTemplate(settingsTemplate);
 refreshPath();
-const tools = [...baseTools, ...lspServers, ...agentTools];
+if (!hasCommand('codex') && existsSync(codexAppCommandPath)) createLink(join(userBinPath, 'codex'), codexAppCommandPath);
+for (const settingsTemplate of settingsTemplates) await applySettingsTemplate(settingsTemplate);
+const tools = [...baseTools, ...(isAppPresent('claude', 'LSP araçları') ? lspServers : []), ...agentTools];
 const installableToolCommands = listInstallableToolCommands(tools);
 const isToolInstallApproved =
   installableToolCommands.length === 0 || (await askYesNo(`${installableToolCommands.join(', ')} eksik, kurulsun mu?`, 'missing-tools'));
 for (const tool of tools) installTool(tool, isToolInstallApproved);
 if (declinedToolCommands.length > 0) setupNotes.push(`${declinedToolCommands.join(', ')} kurulmadı, kurmak için bu scripti yeniden çalıştır`);
 syncAgentReachChannels();
-await installPlugins();
+await installClaudePlugins();
+await installCodexPlugins();
+await installAgyPlugins();
 printManualSteps();
 
 process.exitCode = linkFailureCount + installFailureCount > 0 ? 1 : 0;

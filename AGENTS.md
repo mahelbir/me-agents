@@ -8,13 +8,22 @@ Public repository of an AI agent setup, published as a plugin marketplace.
   own.
 - Every skill's `SKILL.md` frontmatter lists `Skill` in `allowed-tools`, added to any list the skill already has.
 - Skills run in any agent harness: a harness-specific tool or path appears only as one option beside the neutral way.
+- A plugin works in Claude Code, Codex and Antigravity, its hooks included; only a mod is for Claude Code alone. Before
+  writing a hook, read the hook docs of [Claude Code](https://code.claude.com/docs/en/hooks.md) and
+  [Codex](https://learn.chatgpt.com/docs/hooks.md), and for Antigravity its built-in `agy-customizations` skill,
+  `~/.gemini/antigravity/builtin/skills/agy-customizations/docs/hooks.md`, with each tool's argument names in
+  [its docs](https://antigravity.google/docs/hooks.md). Codex's hook system is similar to Claude Code's but ignores a
+  handler's `if`; Antigravity's is its own, and its plugin install converts `hooks/hooks.json` but not the script. So a
+  hook's script decides by itself whether a call concerns it, and its tests feed it the input of each app.
+- A hook runs only when it is needed, as every match starts a Node process: give it the narrowest event and `matcher`,
+  plus an `if` for the apps that honour it.
 - Agent instruction files are one family: `AGENTS.md`, `CLAUDE.md`, `AGENTS.local.md` and `CLAUDE.local.md`, in any
   letter case. Code or text that reads or writes one of them covers the whole family.
 - Scripts are Node ES modules (`.mjs`), so they run on Windows, macOS and Linux alike; a mod's hooks module keeps the
   format Claude Code loads.
 - CC Switch installs every plugin's skill from this repository's pushed state, so a skill edit reaches the user's apps
-  only after a push and an update in CC Switch. A skill whose plugin ships hooks reaches Claude Code through that
-  plugin and stays off for Claude in CC Switch.
+  only after a push and an update in CC Switch. A skill whose plugin ships hooks reaches Claude Code, Codex and
+  Antigravity through that plugin and stays off for them in CC Switch.
 - A skill that keeps the user's data between runs stores it in `~/.agents/data/<skill>/`, outside its own folder,
   which CC Switch reinstalls on every update.
 - The user's machine reads the marketplace from this folder, so an edit to an installed mod or plugin goes live after
@@ -43,15 +52,20 @@ When the user requests a new skill, decide where to create it based on scope:
   `tests/`. Run `claude plugin test mods/<mod>` after a change and `claude plugin validate .` from the root. A Node
   process a mod spawns is tested in `tests/*.test.mjs`, which `claude plugin test` skips: run those with `node --test`.
 - Plugins live in `plugins/<plugin>/`: manifest in `.claude-plugin/plugin.json`, the skill in `skills/<skill>/` with
-  its `tests/*.test.mjs` run by `node --test`, and Claude Code hooks in `hooks/hooks.json`. The skill folder holds only
+  its `tests/*.test.mjs` run by `node --test`, and the hooks in `hooks/hooks.json`. The skill folder holds only
   what any harness can load, so it works on its own where hooks or plugins are not supported.
-- `kur.mjs` (god file) sets up a machine on any OS and is safe to rerun: it links `kit/` to `~/.agents/kit`; merges
-  each app's settings template in `kit/` into that app's settings file, leaving keys the template lacks alone and
+- `kur.mjs` (god file) sets up a machine on any OS and is safe to rerun: it links `kit/` to `~/.agents/kit` and, when
+  there is no `codex` command, the one inside the ChatGPT app to `~/.local/bin`; merges each app's settings template in
+  `kit/` into that app's settings file, leaving keys the template lacks alone and
   waiting while the app runs; installs each missing command-line tool that has an install command in its lists once that
   command's installer and the tool's prerequisites are on the machine, and prints a manual step last for every other
-  missing tool, package manager, unfinished setup and desktop app; then adds the marketplaces and user-scope plugins it
-  lists, every mod and every plugin that ships hooks included, and uninstalls the plugins it retires. A tool,
-  marketplace or plugin goes into its lists and an app setting or plugin option into
+  missing tool, package manager, unfinished setup and desktop app; then installs plugins app by app. Claude Code, Codex
+  and Antigravity each have their own catalog of plugins to install and retired plugins to uninstall, with the
+  marketplaces those need, and an app whose command is missing is skipped; without `claude`, its settings template and
+  the language servers are skipped too.
+  Every mod goes into Claude Code's catalog and every plugin that ships hooks into all of them, both found from the
+  folders. A tool, marketplace or plugin goes into its
+  lists, a plugin into the list of each app it runs in, and an app setting or plugin option into
   its template, never onto one machine by hand; a template holds nothing machine-specific, and a value that only one OS
   accepts goes into the template's per-OS part. A language or toolchain is never installed by the script, not even as
   a side effect of another install: it is a manual step, and the tools that build on it install once it is there.
