@@ -1,0 +1,6 @@
+dist/
+*.min.js
+*.min.mjs
+*.min.cjs
+*.min.css
+*.bundle.js

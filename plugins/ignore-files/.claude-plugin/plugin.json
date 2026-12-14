@@ -1,7 +1,7 @@
 {
   "name": "ignore-files",
-  "version": "1.0.1",
-  "description": "Writes and updates .gitignore and .dockerignore for any codebase.",
+  "version": "1.1.0",
+  "description": "Writes and updates .gitignore, .dockerignore and .prettierignore for any codebase.",
   "author": {
     "name": "Mahmuthan Elbir",
     "url": "https://github.com/mahelbir"
@@ -10,5 +10,5 @@
   "repository": "https://github.com/mahelbir/me-agents",
   "displayName": "Ignore Files",
   "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/ignore-files",
-  "keywords": ["skill", "gitignore", "dockerignore", "docker", "git"]
+  "keywords": ["skill", "gitignore", "dockerignore", "prettierignore", "docker", "git", "prettier"]
 }

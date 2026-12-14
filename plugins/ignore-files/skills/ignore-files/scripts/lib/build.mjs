@@ -1,6 +1,7 @@
 import { createDockerMatcher, findBlockedCopySources, findCopyReincludes, findSecretReincludes } from './dockerfile.mjs';
 import { parseIgnoreFile, renderIgnoreFile } from './ignore-file.mjs';
 import {
+  cleanIgnoreLines,
   convertGitignoreLineToDocker,
   dedupeLines,
   dedupeSections,
@@ -166,6 +167,22 @@ function collectKnownDockerignoreLines(managedLines, skillData) {
 function resolveProjectLines(parsedFile, knownLines, retiredLines, normalizeLine) {
   if (parsedFile.projectLines !== undefined) return parsedFile.projectLines;
   return subtractLines(subtractLines(parsedFile.candidateLines, knownLines, normalizeLine), retiredLines);
+}
+
+export function buildPrettierignoreFile(prettierignoreText, skillData) {
+  const prettierignoreParsed = parseIgnoreFile(prettierignoreText);
+  const headSections = dedupeSections(Object.values(skillData.prettierLists), normalizeGitignoreLine);
+  const projectLines = dedupeLines(
+    prettierignoreParsed.projectLines ??
+      subtractLines(cleanIgnoreLines(prettierignoreText), headSections.flat(), normalizeGitignoreLine),
+    normalizeGitignoreLine,
+  );
+  return {
+    fileState: prettierignoreParsed.fileState,
+    projectLines,
+    overrideLines: [],
+    text: renderIgnoreFile({ templateKeys: ['prettier'], headSections, projectLines }),
+  };
 }
 
 export function buildIgnoreFiles({ templateKeys, detectedAgentKeys = [], existingTexts, dockerfiles, skillData, templateCatalog }) {

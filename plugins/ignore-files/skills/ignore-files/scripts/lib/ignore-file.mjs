@@ -82,19 +82,18 @@ function joinSections(sections) {
     .flatMap((section, index) => (index === 0 ? section : ['', ...section]));
 }
 
-export function renderIgnoreFile({ templateKeys, headSections, projectLines, guardSections, overrideLines }) {
+export function renderIgnoreFile({ templateKeys, headSections, projectLines, guardSections = [], overrideLines = [] }) {
+  const guardLines =
+    guardSections.length > 0
+      ? ['', guardMarkerLine, ...joinSections(guardSections), '', projectMarkerLine, ...overrideLines]
+      : [];
   const fileLines = [
     `${managedMarkerPrefix} ${templateKeys.join(',')}`,
     ...joinSections(headSections),
     '',
     projectMarkerLine,
     ...projectLines,
-    '',
-    guardMarkerLine,
-    ...joinSections(guardSections),
-    '',
-    projectMarkerLine,
-    ...overrideLines,
+    ...guardLines,
   ];
   return `${fileLines.join('\n')}\n`;
 }

@@ -52,6 +52,28 @@
     { "key": "kiro", "dirs": [".kiro/specs"] },
     { "key": "factory", "dirs": [".factory/docs"] }
   ],
+  "prettierRule": {
+    "files": [
+      ".prettierrc",
+      ".prettierrc.json",
+      ".prettierrc.json5",
+      ".prettierrc.yml",
+      ".prettierrc.yaml",
+      ".prettierrc.toml",
+      ".prettierrc.js",
+      ".prettierrc.cjs",
+      ".prettierrc.mjs",
+      ".prettierrc.ts",
+      ".prettierrc.cts",
+      ".prettierrc.mts",
+      "prettier.config.js",
+      "prettier.config.cjs",
+      "prettier.config.mjs",
+      "prettier.config.ts",
+      "prettier.config.cts",
+      "prettier.config.mts"
+    ]
+  },
   "languageRules": [
     { "key": "node", "files": ["package.json"], "docker": "node" },
     { "key": "nextjs", "files": ["next.config.js", "next.config.mjs", "next.config.cjs", "next.config.ts"], "docker": "node" },

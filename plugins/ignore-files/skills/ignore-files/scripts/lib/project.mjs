@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 
 const walkSkippedNames = new Set([
@@ -29,7 +29,7 @@ const walkDepthLimit = 6;
 const walkPathLimit = 50_000;
 const dockerfilePattern = /(^Dockerfile(\..+)?$)|(\.dockerfile$)/i;
 const composeFilePattern = /^(docker-)?compose(\..+)?\.ya?ml$/i;
-const nestedIgnoreFileNames = new Set(['.gitignore', '.dockerignore']);
+const nestedIgnoreFileNames = new Set(['.gitignore', '.dockerignore', '.prettierignore']);
 
 export function runGit(gitArguments, workingDirectory) {
   try {
@@ -114,6 +114,21 @@ function findRuleEvidence(detectRule, pathIndex, projectRoot) {
   return undefined;
 }
 
+function readPackageManifest(projectRoot) {
+  try {
+    return JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf8')) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function findPrettierMatch(prettierRule, pathIndex, projectRoot) {
+  const packageManifest = readPackageManifest(projectRoot);
+  const versionRange = packageManifest.devDependencies?.prettier ?? packageManifest.dependencies?.prettier ?? null;
+  const manifestEvidence = versionRange !== null || packageManifest.prettier !== undefined ? 'package.json' : null;
+  return { evidence: findRuleEvidence(prettierRule, pathIndex, projectRoot) ?? manifestEvidence, versionRange };
+}
+
 export function scanProject(projectRoot, detectConfig) {
   const { projectPaths, isGitRepository } = listProjectPaths(projectRoot);
   const pathIndex = indexProjectPaths(projectPaths);
@@ -144,6 +159,7 @@ export function scanProject(projectRoot, detectConfig) {
     languageMatches,
     ideMatches,
     agentMatches,
+    prettierMatch: findPrettierMatch(detectConfig.prettierRule, pathIndex, projectRoot),
     dockerfilePaths,
     composeFilePaths,
     nestedIgnorePaths,

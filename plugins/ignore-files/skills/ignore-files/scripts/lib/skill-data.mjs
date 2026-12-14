@@ -49,6 +49,12 @@ export function loadSkillData() {
       lint: readSkillDataList('docker/lint.txt'),
       docs: readSkillDataList('docker/docs.txt'),
     },
+    prettierLists: {
+      lock: readSkillDataList('prettier/lock.txt'),
+      build: readSkillDataList('prettier/build.txt'),
+      vendor: readSkillDataList('prettier/vendor.txt'),
+      generated: readSkillDataList('prettier/generated.txt'),
+    },
     dockerGuardFolders: readSkillDataList('docker/guard-folders.txt'),
     dockerLanguageLists: Object.fromEntries(
       dockerLanguageNames.map((languageName) => [languageName, readSkillDataList(`docker/languages/${languageName}.txt`)]),

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { readKeyCategory, resolveTemplateKeys, buildIgnoreFiles } from './lib/build.mjs';
+import { readKeyCategory, resolveTemplateKeys, buildIgnoreFiles, buildPrettierignoreFile } from './lib/build.mjs';
 import { loadSkillData } from './lib/skill-data.mjs';
 import { parseIgnoreFile } from './lib/ignore-file.mjs';
 import { cleanIgnoreLines } from './lib/lines.mjs';
@@ -12,11 +12,16 @@ import { createTemplateCatalog, fetchGithubTemplates, loadToptalTemplates } from
 
 const usageText = `Usage:
   node ignore-files.mjs plan [--root <dir>]
-  node ignore-files.mjs preview --ide <keys|none> --agents <keys|none> [--target git|docker|both] [--add <keys>] [--remove <keys>] [--root <dir>]
-  node ignore-files.mjs apply --ide <keys|none> --agents <keys|none> [--target git|docker|both] [--add <keys>] [--remove <keys>] [--root <dir>] [--out <dir>]`;
+  node ignore-files.mjs preview --target <targets> --ide <keys|none> --agents <keys|none> [--add <keys>] [--remove <keys>] [--root <dir>]
+  node ignore-files.mjs apply --target <targets> --ide <keys|none> --agents <keys|none> [--add <keys>] [--remove <keys>] [--root <dir>] [--out <dir>]
+
+  <targets> is one or more of git, docker and prettier, joined with commas.
+  --ide and --agents are required unless the target is prettier alone.`;
 const reportLineLimit = 20;
 const trackedPathLimit = 50;
-const ignoreFileNames = { gitignore: '.gitignore', dockerignore: '.dockerignore' };
+const ignoreFileNames = { gitignore: '.gitignore', dockerignore: '.dockerignore', prettierignore: '.prettierignore' };
+const targetFileNames = { git: 'gitignore', docker: 'dockerignore', prettier: 'prettierignore' };
+const gitignoreUnawarePrettierPattern = /^[\^~=v]*[0-2]\b/;
 
 function readOptionalText(filePath) {
   try {
@@ -34,11 +39,18 @@ function parseKeyOption(optionText) {
     .filter(Boolean);
 }
 
+function parseTargetOption(targetText) {
+  const requestedTargets = parseKeyOption(targetText);
+  const unknownTargets = requestedTargets.filter((targetName) => !Object.hasOwn(targetFileNames, targetName));
+  if (unknownTargets.length > 0) throw new UsageError(`unknown --target: ${unknownTargets.join(', ')}`);
+  if (requestedTargets.length === 0) throw new UsageError('--target is required: pass git, docker, prettier or a comma list of them');
+  return Object.keys(targetFileNames).filter((targetName) => requestedTargets.includes(targetName));
+}
+
 function readExistingTexts(projectRoot) {
-  return {
-    gitignore: readOptionalText(join(projectRoot, ignoreFileNames.gitignore)),
-    dockerignore: readOptionalText(join(projectRoot, ignoreFileNames.dockerignore)),
-  };
+  return Object.fromEntries(
+    Object.entries(ignoreFileNames).map(([fileName, filePath]) => [fileName, readOptionalText(join(projectRoot, filePath))]),
+  );
 }
 
 function buildPlanReport(projectRoot, skillData) {
@@ -72,7 +84,11 @@ function buildPlanReport(projectRoot, skillData) {
     root: projectRoot,
     isGitRepository: projectScan.isGitRepository,
     pathCount: projectScan.pathCount,
-    files: { gitignore: gitignoreParsed.fileState, dockerignore: dockerignoreParsed.fileState },
+    files: {
+      gitignore: gitignoreParsed.fileState,
+      dockerignore: dockerignoreParsed.fileState,
+      prettierignore: parseIgnoreFile(existingTexts.prettierignore).fileState,
+    },
     alwaysKeys: detectConfig.alwaysKeys,
     detectedKeys: projectScan.languageMatches,
     previousKeys: previousKeys.filter(
@@ -83,6 +99,7 @@ function buildPlanReport(projectRoot, skillData) {
     ),
     ideOptions,
     agentOptions,
+    prettier: projectScan.prettierMatch,
     dockerfiles: projectScan.dockerfilePaths,
     composeFiles: projectScan.composeFilePaths,
     nestedIgnoreFiles: projectScan.nestedIgnorePaths,
@@ -102,11 +119,11 @@ function compareFileLines(previousText, nextText) {
   return { ...lineComparison, added: addedLines.slice(0, reportLineLimit), removed: removedLines.slice(0, reportLineLimit) };
 }
 
-function findTrackedIgnoredPaths(projectRoot, gitignoreText) {
+function findTrackedIgnoredPaths(projectRoot, ignoreFileText) {
   const temporaryDirectory = mkdtempSync(join(tmpdir(), 'ignore-files-'));
-  const excludeFilePath = join(temporaryDirectory, 'gitignore');
+  const excludeFilePath = join(temporaryDirectory, 'exclude');
   try {
-    writeFileSync(excludeFilePath, gitignoreText);
+    writeFileSync(excludeFilePath, ignoreFileText);
     const gitOutput = runGit(['ls-files', '-z', '--cached', '--ignored', `--exclude-from=${excludeFilePath}`], projectRoot);
     return gitOutput?.split('\0').filter(Boolean) ?? [];
   } finally {
@@ -118,15 +135,10 @@ function quoteShellPath(filePath) {
   return /^[\w./@+-]+$/.test(filePath) ? filePath : `'${filePath.replaceAll("'", "'\\''")}'`;
 }
 
-async function buildChangeReport(projectRoot, options, skillData) {
-  const { detectConfig } = skillData;
-  const targetName = options.target ?? 'both';
-  if (!['git', 'docker', 'both'].includes(targetName)) throw new UsageError(`unknown --target: ${targetName}`);
+async function buildTemplateFiles({ projectRoot, options, projectScan, existingTexts, skillData }) {
   if (options.ide === undefined) throw new UsageError('--ide is required: pass the chosen IDE keys, or none');
   if (options.agents === undefined) throw new UsageError('--agents is required: pass the chosen AI work keys, or none');
 
-  const projectScan = scanProject(projectRoot, detectConfig);
-  const existingTexts = readExistingTexts(projectRoot);
   const previousKeys = [
     ...new Set([
       ...parseIgnoreFile(existingTexts.gitignore).previousKeys,
@@ -161,7 +173,7 @@ async function buildChangeReport(projectRoot, options, skillData) {
     dockerfilePath,
     dockerfileText: readOptionalText(join(projectRoot, dockerfilePath)) ?? '',
   }));
-  const builtFiles = buildIgnoreFiles({
+  const templateFiles = buildIgnoreFiles({
     templateKeys: keyResolution.templateKeys,
     detectedAgentKeys: projectScan.agentMatches.filter((agentMatch) => agentMatch.evidence).map((agentMatch) => agentMatch.key),
     existingTexts,
@@ -169,8 +181,22 @@ async function buildChangeReport(projectRoot, options, skillData) {
     skillData,
     templateCatalog,
   });
+  return { keyResolution, templateFiles };
+}
 
-  const fileNames = targetName === 'both' ? ['gitignore', 'dockerignore'] : [targetName === 'git' ? 'gitignore' : 'dockerignore'];
+async function buildChangeReport(projectRoot, options, skillData) {
+  const targetNames = parseTargetOption(options.target);
+  const fileNames = targetNames.map((targetName) => targetFileNames[targetName]);
+  const projectScan = scanProject(projectRoot, skillData.detectConfig);
+  const existingTexts = readExistingTexts(projectRoot);
+  const { keyResolution, templateFiles } = fileNames.some((fileName) => fileName !== 'prettierignore')
+    ? await buildTemplateFiles({ projectRoot, options, projectScan, existingTexts, skillData })
+    : { keyResolution: { templateKeys: [], warnings: [] }, templateFiles: {} };
+  const builtFiles = {
+    ...templateFiles,
+    prettierignore: buildPrettierignoreFile(existingTexts.prettierignore, skillData),
+  };
+
   const fileReports = fileNames.map((fileName) => ({
     path: ignoreFileNames[fileName],
     previousState: builtFiles[fileName].fileState,
@@ -187,10 +213,14 @@ async function buildChangeReport(projectRoot, options, skillData) {
       ),
     );
   }
+  const { versionRange } = projectScan.prettierMatch;
+  if (fileNames.includes('prettierignore') && gitignoreUnawarePrettierPattern.test(versionRange ?? '')) {
+    warnings.push(`prettier ${versionRange} does not read .gitignore, so it formats every ignored file that .prettierignore leaves out`);
+  }
 
   const changeReport = {
     root: projectRoot,
-    target: targetName,
+    target: targetNames.join(','),
     keys: keyResolution.templateKeys,
     files: fileReports,
     warnings,
@@ -199,16 +229,20 @@ async function buildChangeReport(projectRoot, options, skillData) {
   if (fileNames.includes('gitignore') && projectScan.isGitRepository) {
     changeReport.trackedIgnored = buildTrackedIgnoredReport(findTrackedIgnoredPaths(projectRoot, builtFiles.gitignore.text));
   }
+  if (fileNames.includes('prettierignore') && projectScan.isGitRepository) {
+    changeReport.prettierSkipped = buildTrackedReport(findTrackedIgnoredPaths(projectRoot, builtFiles.prettierignore.text));
+  }
   return { changeReport, builtFiles, fileNames };
 }
 
+function buildTrackedReport(trackedPaths) {
+  return { count: trackedPaths.length, paths: trackedPaths.slice(0, trackedPathLimit) };
+}
+
 function buildTrackedIgnoredReport(trackedPaths) {
-  const listedPaths = trackedPaths.slice(0, trackedPathLimit);
-  return {
-    count: trackedPaths.length,
-    paths: listedPaths,
-    command: listedPaths.length > 0 ? `git rm --cached -- ${listedPaths.map(quoteShellPath).join(' ')}` : null,
-  };
+  const trackedReport = buildTrackedReport(trackedPaths);
+  const quotedPaths = trackedReport.paths.map(quoteShellPath);
+  return { ...trackedReport, command: quotedPaths.length > 0 ? `git rm --cached -- ${quotedPaths.join(' ')}` : null };
 }
 
 class UsageError extends Error {}

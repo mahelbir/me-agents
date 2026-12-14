@@ -23,7 +23,7 @@
     {
       "name": "ignore-files",
       "source": "./plugins/ignore-files",
-      "description": "Writes and updates .gitignore and .dockerignore for any codebase.",
+      "description": "Writes and updates .gitignore, .dockerignore and .prettierignore for any codebase.",
       "category": "development"
     },
     {
