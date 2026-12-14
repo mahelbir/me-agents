@@ -67,7 +67,7 @@ Without a template, keep it short and exact:
 - Feature title: the capability we need.
 - Feature body: the use case (what we are trying to do, and why); what we tried, with each close candidate from step 1 and why it falls short; the behaviour we propose; links to related issues.
 
-A comment on a duplicate says we hit the same problem (or need the same feature) and adds our version and environment, plus any fact the thread lacks: a shorter reproduction, a workaround, our use case.
+A comment on a duplicate is one or two plain sentences: we hit the same problem (or need the same feature), and our use case. For example: "I'd like this too. I use both apps on the same Mac, and I get confused about which one is which." A bug comment adds one line with our version and OS. Anything more goes in only when the thread lacks it and it helps the maintainer fix the problem, such as a shorter reproduction or a workaround. What we checked and ruled out goes to the user at step 5.
 
 Before saving, replace private data with placeholders: home paths with the user's name, hostnames, tokens, emails, private repository and company names.
 
@@ -77,14 +77,14 @@ Done when: the draft file exists, every template field is filled, the private-da
 
 ## 5. Approval gate
 
-Open the draft in the user's default app (`open <file>` on macOS, `xdg-open <file>` on Linux, `start "" <file>` on Windows, `Start-Process <file>` in PowerShell) and tell the user, in short:
+Show the draft in the harness's own file pane or preview when it has one that can open the file. Otherwise open it in a plain text editor named in the command, since the file association for `.md` is often a heavy IDE: `open -e <file>` on macOS, `notepad <file>` on Windows, `xdg-open <file>` on Linux, which has no editor common to every desktop. Then tell the user, in short:
 
 - the target: a new issue on `O/R`, or a comment on #N with its link;
 - why the bug or the missing feature is theirs, and what you could not verify;
 - the near matches and their verdicts;
 - the draft path, and that they can edit the file directly.
 
-Then end the turn and wait. Approval is an explicit yes in chat for this draft. Any other reply is a revision: change the file, open it again, wait again.
+Then end the turn and wait. Approval is an explicit yes in chat for this draft. Any other reply is a revision: change the file, show it again, wait again.
 
 Done when: the user said yes to the current file.
 
