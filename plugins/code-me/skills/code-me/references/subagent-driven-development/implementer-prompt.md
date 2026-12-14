@@ -55,10 +55,9 @@ Subagent (general-purpose):
     Start a long run (a full suite, an e2e run) with your shell's background
     option and let its completion notification wake you. For a job that sends
     no notification, wait on an exit marker in its output file, inside a hard
-    time limit (macOS has no `timeout`: wrap the command so it ends itself).
-    Find a process by its PID; a `pgrep -f` pattern also matches the waiting
-    command itself, so that loop never ends. Before you report, stop every
-    background job you started.
+    time limit. Find a process by its PID; a `pgrep -f` pattern also matches
+    the waiting command itself, so that loop never ends. Before you report,
+    stop every background job you started.
 
     ## Subagents
 
