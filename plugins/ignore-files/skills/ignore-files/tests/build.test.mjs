@@ -57,21 +57,35 @@ test('resolveTemplateKeys merges always, detected, previous and chosen keys', ()
   assert.deepEqual(keyResolution.unknownKeys, []);
 });
 
+function resolveWithAgentKeys(agentKeys, removedKeys = []) {
+  return resolveTemplateKeys({
+    projectScan: { languageMatches: [] },
+    previousKeys: ['superpowers', 'gsd'],
+    ideKeys: [],
+    agentKeys,
+    addedKeys: [],
+    removedKeys,
+    skillData,
+    templateCatalog,
+  });
+}
+
 test('resolveTemplateKeys keeps an AI work key only while the user picks it', () => {
-  const resolveWith = (agentKeys) =>
-    resolveTemplateKeys({
-      projectScan: { languageMatches: [] },
-      previousKeys: ['superpowers', 'gsd'],
-      ideKeys: [],
-      agentKeys,
-      addedKeys: [],
-      removedKeys: [],
-      skillData,
-      templateCatalog,
-    });
-  assert.deepEqual(resolveWith([]).templateKeys, ['linux', 'macos', 'windows', 'dotenv']);
-  assert.deepEqual(resolveWith(['superpowers']).templateKeys, ['linux', 'macos', 'windows', 'dotenv', 'superpowers']);
-  assert.deepEqual(resolveWith(['node']).unknownKeys, ['node']);
+  assert.deepEqual(resolveWithAgentKeys([]).templateKeys, ['linux', 'macos', 'windows', 'dotenv']);
+  assert.deepEqual(resolveWithAgentKeys(['superpowers']).templateKeys, ['linux', 'macos', 'windows', 'dotenv', 'superpowers']);
+  assert.deepEqual(resolveWithAgentKeys(['node']).unknownKeys, ['node']);
+});
+
+test('resolveTemplateKeys turns all into every AI work key but spec-kit, which needs its own pick', () => {
+  const agentWorkKeys = Object.keys(skillData.agentWorkLists);
+  const readChosenAgentKeys = (keyResolution) =>
+    keyResolution.templateKeys.filter((templateKey) => agentWorkKeys.includes(templateKey)).sort();
+  const listAgentKeysWithout = (...leftOutKeys) =>
+    agentWorkKeys.filter((templateKey) => !leftOutKeys.includes(templateKey)).sort();
+  assert.deepEqual(readChosenAgentKeys(resolveWithAgentKeys(['all'])), listAgentKeysWithout('spec-kit'));
+  assert.deepEqual(readChosenAgentKeys(resolveWithAgentKeys(['all', 'spec-kit'])), listAgentKeysWithout());
+  assert.deepEqual(readChosenAgentKeys(resolveWithAgentKeys(['all'], ['gsd'])), listAgentKeysWithout('spec-kit', 'gsd'));
+  assert.deepEqual(resolveWithAgentKeys(['all']).unknownKeys, []);
 });
 
 test('resolveTemplateKeys reports unknown keys the user asked for', () => {

@@ -12,8 +12,8 @@ import { createTemplateCatalog, fetchGithubTemplates, loadToptalTemplates } from
 
 const usageText = `Usage:
   node ignore-files.mjs plan [--root <dir>]
-  node ignore-files.mjs preview --target <targets> --ide <keys|none> --agents <keys|none> [--add <keys>] [--remove <keys>] [--root <dir>]
-  node ignore-files.mjs apply --target <targets> --ide <keys|none> --agents <keys|none> [--add <keys>] [--remove <keys>] [--root <dir>] [--out <dir>]
+  node ignore-files.mjs preview --target <targets> --ide <keys|none> --agents <keys|all|none> [--add <keys>] [--remove <keys>] [--root <dir>]
+  node ignore-files.mjs apply --target <targets> --ide <keys|none> --agents <keys|all|none> [--add <keys>] [--remove <keys>] [--root <dir>] [--out <dir>]
 
   <targets> is one or more of git, docker and prettier, joined with commas.
   --ide and --agents are required unless the target is prettier alone.`;

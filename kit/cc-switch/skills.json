@@ -12,6 +12,7 @@
   {"name":"frontend-design","repoUrl":"https://github.com/anthropics/skills","apps":["agy","claude","codex","opencode"]},
   {"name":"google-styleguides-skills","repoUrl":"https://github.com/testdino-hq/google-styleguides-skills","apps":["agy","claude","codex","opencode"]},
   {"name":"ignore-files","repoUrl":"https://github.com/mahelbir/me-agents","apps":["agy","claude","codex","opencode"]},
+  {"name":"impeccable","repoUrl":"https://github.com/pbakaus/impeccable","apps":["claude","codex"]},
   {"name":"issue-report","repoUrl":"https://github.com/mahelbir/me-agents","apps":["agy","claude","codex","opencode"]},
   {"name":"md-improve","repoUrl":"https://github.com/mahelbir/me-agents","apps":["agy","claude","codex","opencode"]},
   {"name":"modern-web-guidance","repoUrl":"https://github.com/googlechrome/modern-web-guidance","apps":["agy","claude","codex","opencode"]},

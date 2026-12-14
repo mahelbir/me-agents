@@ -33,7 +33,7 @@
   ],
   "agentRules": [
     { "key": "superpowers", "dirs": ["docs/superpowers"] },
-    { "key": "spec-kit", "dirs": [".specify"] },
+    { "key": "spec-kit", "dirs": [".specify"], "isExplicitOnly": true },
     { "key": "openspec", "dirs": ["openspec"] },
     { "key": "sisyphus", "dirs": [".sisyphus/plans"] },
     { "key": "gsd", "dirs": [".planning"] },

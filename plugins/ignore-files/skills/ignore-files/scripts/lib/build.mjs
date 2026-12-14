@@ -41,9 +41,11 @@ export function resolveTemplateKeys({
   const { detectConfig } = skillData;
   const warnings = [];
   const isChosenEachRun = (templateKey) => ['ide', 'agent'].includes(readKeyCategory(templateKey, detectConfig));
+  const allAgentKeys = detectConfig.agentRules.filter((agentRule) => !agentRule.isExplicitOnly).map((agentRule) => agentRule.key);
+  const chosenAgentKeys = agentKeys.flatMap((agentKey) => (agentKey === 'all' ? allAgentKeys : [agentKey]));
   const unknownKeys = [
     ...addedKeys.concat(ideKeys).filter((templateKey) => !templateCatalog.hasTemplate(templateKey)),
-    ...agentKeys.filter((templateKey) => readKeyCategory(templateKey, detectConfig) !== 'agent'),
+    ...chosenAgentKeys.filter((templateKey) => readKeyCategory(templateKey, detectConfig) !== 'agent'),
   ];
   const keptPreviousKeys = previousKeys.filter((templateKey) => !isChosenEachRun(templateKey));
   const candidateKeys = [
@@ -51,7 +53,7 @@ export function resolveTemplateKeys({
     ...projectScan.languageMatches.map((languageMatch) => languageMatch.key),
     ...keptPreviousKeys,
     ...ideKeys,
-    ...agentKeys,
+    ...chosenAgentKeys,
     ...addedKeys,
   ].filter((templateKey) => !removedKeys.includes(templateKey));
   const templateKeys = candidateKeys.filter((templateKey) => {
