@@ -49,10 +49,11 @@ node "<this-skill-base-dir>/scripts/discover.mjs"
 Substitute `<this-skill-base-dir>` with this skill's base directory (given to you when the skill loads). With no
 arguments the script matches the four names case-insensitively in every directory, dot-directories included, and lets
 git decide what is foreign. A file git ignores by its own name (a `CLAUDE.local.md`) is audited, and so is everything
-under an ignored `.claude/` or `.agents/`. A file inside any other git-ignored directory is skipped, as are nested
-repositories, worktrees, and well-known dependency directories (`node_modules`, `vendor`, …) even when committed.
-Outside a git repository only the dependency-directory names apply. Explicit paths bypass every skip: pass them to
-audit a skipped file or to narrow the run.
+under an ignored `.claude/` or `.agents/`, skills aside. A file inside any other git-ignored directory is skipped, as
+are nested repositories, worktrees, well-known dependency directories (`node_modules`, `vendor`, …) and skill
+directories (any below the project root that holds a `SKILL.md`) even when committed: an `AGENTS.md` in a skill is that
+skill's own document. Outside a git repository every skip but the git-ignored one applies, without a `SKIPPED:` entry.
+Explicit paths bypass every skip: pass them to audit a skipped file or to narrow the run.
 
 The script is read-only. It prints one entry per real file, headed by its project-relative path, so a file reachable
 under two names is audited once:

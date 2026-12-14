@@ -1,6 +1,6 @@
 {
   "name": "md-improve",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "Checks a project's agent instruction files, such as AGENTS.md, against its code and improves them.",
   "author": {
     "name": "Mahmuthan Elbir",

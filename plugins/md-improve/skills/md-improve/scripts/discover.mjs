@@ -20,10 +20,13 @@ const dependencyDirectoryNames = new Set([
   '.yarn', '.pnpm-store', '.gradle', '.mypy_cache', '.pytest_cache',
   '.ruff_cache', '.terraform',
 ]);
+const repositoryMarkerName = '.git';
+const skillMarkerName = 'SKILL.md';
 const skipReasons = {
   nestedRepository: 'nested repository or worktree',
   gitIgnored: 'git-ignored directory',
   dependency: 'dependency or build directory',
+  skill: 'skill directory',
 };
 const usageText = 'usage: discover.mjs [-h] [--root ROOT] [paths ...]';
 const helpText = `${usageText}
@@ -138,14 +141,14 @@ function findDependencyRoot(relativePath) {
   );
 }
 
-function findNestedRepositoryRoot(relativePath, projectRoot) {
+function findMarkedRoot(relativePath, projectRoot, markerName) {
   return listAncestorDirectories(relativePath).find((directoryPath) =>
-    isEntryPresent(join(projectRoot, directoryPath, '.git')),
+    isEntryPresent(join(projectRoot, directoryPath, markerName)),
   );
 }
 
 function findPathSkip(relativePath, projectRoot, ignoredDirectories) {
-  const repositoryDirectory = findNestedRepositoryRoot(relativePath, projectRoot);
+  const repositoryDirectory = findMarkedRoot(relativePath, projectRoot, repositoryMarkerName);
   if (repositoryDirectory) return { skippedDirectory: repositoryDirectory, skipReason: skipReasons.nestedRepository };
   const ignoredDirectory = findIgnoreRoot(relativePath, ignoredDirectories);
   if (ignoredDirectory && !isInAgentDirectory(ignoredDirectory)) {
@@ -153,6 +156,8 @@ function findPathSkip(relativePath, projectRoot, ignoredDirectories) {
   }
   const dependencyDirectory = findDependencyRoot(relativePath);
   if (dependencyDirectory) return { skippedDirectory: dependencyDirectory, skipReason: skipReasons.dependency };
+  const skillDirectory = findMarkedRoot(relativePath, projectRoot, skillMarkerName);
+  if (skillDirectory) return { skippedDirectory: skillDirectory, skipReason: skipReasons.skill };
   return undefined;
 }
 
@@ -182,8 +187,10 @@ function discoverByGit(projectRoot) {
 }
 
 function isWalkableDirectory(parentPath, directoryName) {
-  if (directoryName === '.git' || dependencyDirectoryNames.has(directoryName.toLowerCase())) return false;
-  return !isEntryPresent(join(parentPath, directoryName, '.git'));
+  if (directoryName === repositoryMarkerName || dependencyDirectoryNames.has(directoryName.toLowerCase())) return false;
+  return ![repositoryMarkerName, skillMarkerName].some((markerName) =>
+    isEntryPresent(join(parentPath, directoryName, markerName)),
+  );
 }
 
 function isDirectoryEntry(directoryEntry, entryPath) {

@@ -60,6 +60,12 @@ writeFixtureFile(repositoryRoot, 'AGENTS.md');
 writeFixtureFile(repositoryRoot, 'CLAUDE.local.md');
 writeFixtureFile(repositoryRoot, '.claude/CLAUDE.md');
 writeFixtureFile(repositoryRoot, '.agents/AGENTS.md');
+writeFixtureFile(repositoryRoot, '.agents/skills/AGENTS.md');
+writeFixtureFile(repositoryRoot, '.agents/skills/review/SKILL.md');
+writeFixtureFile(repositoryRoot, '.agents/skills/review/AGENTS.md');
+writeFixtureFile(repositoryRoot, '.agents/skills/review/references/CLAUDE.md');
+writeFixtureFile(repositoryRoot, '.claude/skills/audit/SKILL.md');
+writeFixtureFile(repositoryRoot, '.claude/skills/audit/AGENTS.md');
 writeFixtureFile(repositoryRoot, 'docs/AGENTS.md', '<!-- CLAUDE.md is a symlink. Edit AGENTS.md. -->\n# Docs\n');
 writeFixtureFile(repositoryRoot, 'packages/web/claude.md');
 writeFixtureFile(repositoryRoot, 'packages/api/AGENTS.local.md');
@@ -71,16 +77,23 @@ runFixtureGit(repositoryRoot, ['add', 'AGENTS.md', 'nested/AGENTS.md']);
 runFixtureGit(repositoryRoot, ['add', '-f', 'node_modules/pkg/AGENTS.md']);
 runFixtureGit(join(repositoryRoot, 'nested'), ['init', '-q']);
 
-const repositoryReport = formatReport(repositoryRoot, 7, [
+const repositoryReport = formatReport(repositoryRoot, 8, [
   ...formatFileEntry(repositoryRoot, 'AGENTS.md'),
   ...formatFileEntry(repositoryRoot, 'CLAUDE.local.md'),
   ...formatFileEntry(repositoryRoot, '.agents/AGENTS.md'),
   ...formatFileEntry(repositoryRoot, '.claude/CLAUDE.md'),
   ...formatFileEntry(repositoryRoot, 'docs/AGENTS.md', ['  LEGACY MARKER: line 1']),
+  ...formatFileEntry(repositoryRoot, '.agents/skills/AGENTS.md'),
   ...formatFileEntry(repositoryRoot, 'packages/api/AGENTS.local.md'),
   ...formatFileEntry(repositoryRoot, 'packages/web/claude.md', [
     '  NAME CASE: packages/web/claude.md (canonical CLAUDE.md)',
   ]),
+  '.agents/skills/review/',
+  '  SKIPPED: 2 file(s), skill directory',
+  '',
+  '.claude/skills/audit/',
+  '  SKIPPED: 1 file(s), skill directory',
+  '',
   'generated/',
   '  SKIPPED: 1 file(s), git-ignored directory',
   '',
@@ -138,7 +151,19 @@ test('discover folds symlinks into their real file and flags a broken one', (tes
   });
 });
 
-test('discover walks a folder outside git and skips dependency folders and nested repositories', () => {
+test('discover audits the root file of a project that is itself a skill', () => {
+  for (const isGitRepository of [true, false]) {
+    const skillRoot = createFixture(`skill-${isGitRepository ? 'git' : 'plain'}`, { isGitRepository });
+    writeFixtureFile(skillRoot, 'SKILL.md');
+    writeFixtureFile(skillRoot, 'AGENTS.md');
+    assert.deepEqual(runDiscover(skillRoot), {
+      reportText: formatReport(skillRoot, 1, formatFileEntry(skillRoot, 'AGENTS.md')),
+      exitCode: 0,
+    });
+  }
+});
+
+test('discover walks a folder outside git and skips dependency folders, nested repositories and skills', () => {
   const plainRoot = createFixture('plain', { isGitRepository: false });
   writeFixtureFile(plainRoot, 'AGENTS.md');
   writeFixtureFile(plainRoot, '.claude/CLAUDE.md');
@@ -146,6 +171,8 @@ test('discover walks a folder outside git and skips dependency folders and neste
   writeFixtureFile(plainRoot, 'node_modules/pkg/AGENTS.md');
   writeFixtureFile(plainRoot, 'sub/.git/HEAD', 'ref: refs/heads/main\n');
   writeFixtureFile(plainRoot, 'sub/AGENTS.md');
+  writeFixtureFile(plainRoot, '.agents/skills/review/SKILL.md');
+  writeFixtureFile(plainRoot, '.agents/skills/review/AGENTS.md');
   assert.deepEqual(runDiscover(plainRoot), {
     reportText: formatReport(plainRoot, 3, [
       ...formatFileEntry(plainRoot, 'AGENTS.md'),
