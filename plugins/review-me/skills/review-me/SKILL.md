@@ -7,21 +7,24 @@ allowed-tools: Skill
 
 # Review me
 
-Independent reviewers read the changes without this chat. You merge what they find, label every finding, let the user decide the findings that need a human, then fix and test. The goal is a **deeper** project, not a **bigger** one: a finding earns a fix when it makes the code more correct or simpler, not when it only adds surface.
+Review the changes independently of this chat. Merge and label the findings, ask for decisions when the mode requires them, then fix and test.
+Prefer fixes that make the code more correct or simpler.
 
 ## Read the request
 
-The text after `/review-me` is free text. When you start the skill yourself, that text is your args: put in them the target, level, model and mode the user asked for in this chat.
+Read the text after `/review-me` or `$review-me` as free text.
+When you start the skill yourself, pass the target, level, model, mode and notes the user gave you.
 
 - **Target:** a PR number, a branch or a path. Without one, review the default scope.
 - **Level:** `low`, `medium`, `high`, `xhigh` or `max`. Without one, use the harness default in [Review](#steps).
-- **Model:** another model for the reviewing subagent. Without one, use the harness default in [Review](#steps).
+- **Model:** the model for the reviewing subagents. Without one, use the harness default in [Review](#steps).
 - **Mode:** auto, balanced or ask, in any wording. See [Modes](#modes).
 - Anything else is a note for the reviewers or for you.
 
 **Default scope** is the one `code-review` uses on its own: the branch's changes against `origin/HEAD`, plus uncommitted changes. Without `origin/HEAD`, it is the uncommitted changes alone. New files that git does not track yet belong to it too. List them with `git ls-files --others --exclude-standard` and mark them with `git add -N -- <files>`, so every reviewer sees them in `git diff HEAD`. Remove the marks with `git reset -q -- <files>` after the last review is back, retries included.
 
-**Repo:** every reviewer works on the repo under review. When that repo is not the session's working directory, pass its path to `code-review` as the target, and name it in the reviewer brief.
+Give every reviewer the same repo path, scope and review notes.
+In Claude Code, pass the repo path to `code-review` as the target when it differs from the session's working directory.
 
 ## Modes
 
@@ -33,22 +36,50 @@ Decision tables, approved plans and other chat leave the mode as it is.
 
 ## Steps
 
-1. **Review.** The reviewers depend on the harness. A level or model the user names replaces the default below.
+1. **Review.** The user's model and level override the defaults wherever supported.
+   Pick one route based on the harness and the selected model.
 
-   **Claude Code:** the level is `medium`. Raise it to `high` only for a concrete risk you can name in the diff, with its place and what would go wrong, such as two writers on one record, a permission check that moved, or a path that can lose data. A large diff without such a risk stays at `medium`. The report gives the level, and for `high` the risk behind it.
+   - **Claude Code** runs its built-in `code-review` skill and one Agent with the [reviewer brief](#reviewer-brief).
+     Send both calls in one message. Pass `<level>` and the optional target to the skill.
+     Use `subagent_type: "general-purpose"` and `effort: "<level>"` for the Agent. Its default model is `opus`.
+     If the built-in skill is missing, run the brief alone. Never substitute a plugin's `code-review`.
+   - **Codex and other harnesses with selectable effort** run two independent subagents in parallel.
+     Give one the reviewer brief and the other only the matching Claude Code prompt below.
+   - **Antigravity and other harnesses without selectable effort** run one subagent with only the [adapted Codex rubric](references/codex/rubric.md).
+     Inherit the session model and effort by default. In Antigravity use `invoke_subagent` with `TypeName: "self"` and `Model: "inherit"`.
 
-   Send both calls in one message, at that level, so they run at the same time on the same scope:
-   - The built-in `code-review` skill with args `<level>`, followed by the target when the user gave one. When it is missing, run the agent alone.
-   - Agent with `subagent_type: "general-purpose"`, `model: "opus"`, `effort: "<level>"` and the [reviewer brief](#reviewer-brief). It starts without the chat history.
+   **Effort.** For a pair, use the same level for both reviews. Unless the user chose a level, default to `medium`.
+   Before starting, check the diff for a concrete risk. Raise the default to `high` only if you can name the change
+   and explain how it could cause harm, such as overwriting a concurrent update or losing data on a failed write.
+   A large diff alone stays at `medium`. Report the level and explain any automatic increase.
 
-   **Any other harness:** start a single subagent with the [reviewer brief](#reviewer-brief), on this session's own model.
-   - **Antigravity:** `invoke_subagent` with `TypeName: "self"`, which can run `git diff`, and `Model: "inherit"`. It runs at this session's effort, because the call cannot set one.
-   - **OpenCode:** the `subagent` tool with `model` set to this session's model at its highest effort variant, as `provider/model#variant`. Running this skill is the user's request for that variant. A model without variants runs as it is.
-   - **Elsewhere:** the subagent inherits this session's model and effort.
+   **For the two-subagent route only**, select one Claude Code prompt by effort.
+   Use [low](references/claude-code/review-low.md), [medium or high](references/claude-code/review-medium-high.md),
+   [xhigh](references/claude-code/review-xhigh.md) or [max](references/claude-code/review-max.md).
+   The shared prompt says `high` even at `medium`. Keep the chosen effort on the call.
 
-   When the harness cannot set a level the user named, say so in the report. Without subagents, review the scope yourself.
+   **Explicit `max` only.** Before passing the prompt, tell its reviewer how to call `Agent` in this harness.
+   Use native delegation or have the parent dispatch each requested agent and return its report.
+   This takes precedence over the prompt's inline fallback. If neither route works, report that full `max` is unavailable.
+   Run the six searches independently, use one fresh verifier per distinct candidate, then a fresh agent for the final sweep.
+   Batch calls to fit available slots. Include new findings from the sweep even when the verified list was empty.
 
-   In every harness, a plugin's `code-review`, such as `mattpocock-skills:code-review`, is a different review and does not replace a reviewer.
+   **Launch.** Use native subagents with fresh context. Keep all reviews read-only.
+   Except for the `max` orchestration above, tell each subagent to review directly without delegating.
+   Never launch a separate review CLI. Pass only the assigned reference's absolute path, or its text if inaccessible.
+   Put the review target and exact diff commands before the prompt so both reviewers use the same scope.
+   For convention checks, treat `CLAUDE.md` as covering both `CLAUDE.md` and `AGENTS.md` and their `.local` variants in any letter case.
+
+   - In Codex use `spawn_agent` with `fork_turns: "none"` and `reasoning_effort: "<level>"`.
+     Default to `model: "gpt-6.3-astra"`. If unavailable, omit `model` to inherit the session model.
+   - In OpenCode use `subagent` with the chosen effort variant as `provider/model#variant`.
+     If the model has no effort variants, use the single inherited review.
+   - In other harnesses use the session model by default.
+
+   If a pair has only one slot, run the reviews in sequence with fresh context.
+   Wait for all assigned reviews before changing files. If an agent stalls, request partial findings with a time limit.
+   Stop an unresponsive agent. Replace a missing independent `max` reviewer with a fresh agent.
+   At other levels complete any missing review yourself. Report fallbacks and unsupported requests.
 2. **Merge.** Pool the findings and merge duplicates (same defect, same place). Split a finding that holds two separate changes, so each change gets its own label. Leave out which reviewer found what. Give each finding a [label](#labels).
 3. **Route** each finding:
    - **Unasked:** its fix changes only test files, as the project lays them out (test folders, `*.test.*` or `*.spec.*` files, fixtures). In balanced mode, every finding except a conflict is unasked too, and in auto every finding is. The label decides: fix Fix and Optional findings, and leave Not needed findings. In auto, the common view settles each conflict.
