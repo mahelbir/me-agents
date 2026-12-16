@@ -24,6 +24,7 @@
   {"name":"review-me","repoUrl":"https://github.com/mahelbir/me-agents","apps":["agy","claude","codex","opencode"]},
   {"name":"security-audit","repoUrl":"https://github.com/cloudflare/security-audit-skill","apps":["agy","claude","codex","opencode"]},
   {"name":"setup-npm-package","repoUrl":"https://github.com/mahelbir/me-agents","apps":["agy","claude","codex","opencode"]},
+  {"name":"skill-creator","repoUrl":"https://github.com/anthropics/skills","apps":["agy","codex","opencode"]},
   {"name":"software-audit","repoUrl":"https://github.com/mahelbir/me-agents","apps":["agy","claude","codex","opencode"]},
   {"name":"systematic-debugging","repoUrl":"https://github.com/obra/superpowers","apps":["agy","claude","codex","opencode"]},
   {"name":"turkish-anti-ai-skill","repoUrl":"https://github.com/yucezerey/turkish-anti-ai-skill","apps":["agy","claude","codex","opencode"]},

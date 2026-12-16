@@ -27,6 +27,8 @@ Public repository of an AI agent setup, published as a plugin marketplace.
 - CC Switch installs every plugin's skill from this repository's pushed state, so a skill edit reaches the user's apps
   only after a push and an update in CC Switch. A skill whose plugin ships hooks reaches Claude Code, Codex and
   Antigravity through that plugin and stays off for them in CC Switch.
+- When the pre-commit hook stages `kit/cc-switch/skills.json`, keep it in the same commit even if it seems unrelated.
+  Preserve those changes when amending the commit.
 - A skill that keeps the user's data between runs stores it in `~/.agents/data/<skill>/`, outside its own folder,
   which CC Switch reinstalls on every update.
 - The user's machine reads the marketplace from this folder, so an edit to an installed mod or plugin goes live after
