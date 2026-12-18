@@ -3,4 +3,3 @@ npm-shrinkwrap.json
 pnpm-lock.yaml
 packages.lock.json
 pixi.lock
-skills-lock.json

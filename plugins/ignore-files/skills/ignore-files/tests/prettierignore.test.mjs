@@ -33,12 +33,15 @@ function findPrettierMatch(projectName, projectFiles) {
   return scanProject(createProject(projectName, projectFiles), skillData.detectConfig).prettierMatch;
 }
 
-test('a new .prettierignore holds the generated files and one project block, with no guard', () => {
+test('a new .prettierignore holds generated files, agent configs and one project block, with no guard', () => {
   const prettierignoreFile = buildPrettierignoreFile(undefined, skillData);
   const prettierignoreLines = prettierignoreFile.text.split('\n');
   assert.equal(prettierignoreFile.fileState, 'missing');
   assert.equal(prettierignoreLines[0], '# ignore-files: prettier');
   assert.ok(prettierignoreLines.includes('pnpm-lock.yaml') && prettierignoreLines.includes('*.min.js'));
+  for (const agentRule of skillData.agentsLists.config) {
+    assert.ok(prettierignoreLines.includes(agentRule), agentRule);
+  }
   assert.deepEqual(
     prettierignoreLines.filter((line) => line.startsWith('#')),
     ['# ignore-files: prettier', '# ignore-files: project'],
@@ -53,11 +56,13 @@ test('a hand-made .prettierignore keeps every rule the lists lack, a gitignore.i
     '# End of https://www.toptal.com/developers/gitignore/api/node',
     '# locks',
     '**/pnpm-lock.yaml',
+    'AGENTS.md',
+    '!docs/AGENTS.md',
     'docs/api/',
     '!CHANGELOG.md',
   ].join('\n');
   const firstFile = buildPrettierignoreFile(prettierignoreText, skillData);
-  assert.deepEqual(firstFile.projectLines, ['node_modules/', 'docs/api/', '!CHANGELOG.md']);
+  assert.deepEqual(firstFile.projectLines, ['node_modules/', '!docs/AGENTS.md', 'docs/api/', '!CHANGELOG.md']);
   assert.equal(buildPrettierignoreFile(firstFile.text, skillData).text, firstFile.text);
 });
 
@@ -76,13 +81,19 @@ test('--target prettier alone needs no IDE or AI keys and writes only .prettieri
   const projectRoot = createProject('alone', {
     'package.json': '{"devDependencies":{"prettier":"3.6.0"}}',
     'package-lock.json': '{}',
+    'AGENTS.md': '',
+    'app/CLAUDE.md': '',
+    'app/.claude/settings.json': '{}',
     'src/index.js': '',
   });
   execFileSync('git', ['init', '--quiet'], { cwd: projectRoot });
   execFileSync('git', ['add', '--all'], { cwd: projectRoot });
   const { report } = runScript('apply', '--target', 'prettier', '--root', projectRoot);
   assert.deepEqual(report.written, [join(projectRoot, '.prettierignore')]);
-  assert.deepEqual(report.prettierSkipped, { count: 1, paths: ['package-lock.json'] });
+  assert.deepEqual(report.prettierSkipped, {
+    count: 4,
+    paths: ['AGENTS.md', 'app/.claude/settings.json', 'app/CLAUDE.md', 'package-lock.json'],
+  });
   assert.deepEqual(report.warnings, []);
   assert.equal(report.trackedIgnored, undefined);
   assert.equal(readFileSync(join(projectRoot, '.prettierignore'), 'utf8'), buildPrettierignoreFile(undefined, skillData).text);

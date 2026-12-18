@@ -173,7 +173,10 @@ function resolveProjectLines(parsedFile, knownLines, retiredLines, normalizeLine
 
 export function buildPrettierignoreFile(prettierignoreText, skillData) {
   const prettierignoreParsed = parseIgnoreFile(prettierignoreText);
-  const headSections = dedupeSections(Object.values(skillData.prettierLists), normalizeGitignoreLine);
+  const headSections = dedupeSections(
+    [...Object.values(skillData.prettierLists), skillData.agentsLists.config],
+    normalizeGitignoreLine,
+  );
   const projectLines = dedupeLines(
     prettierignoreParsed.projectLines ??
       subtractLines(cleanIgnoreLines(prettierignoreText), headSections.flat(), normalizeGitignoreLine),
