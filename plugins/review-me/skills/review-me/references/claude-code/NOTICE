@@ -1,6 +1,0 @@
-These files contain unmodified local Claude Code /code-review prompts
-from Anthropic Claude Code 2.1.349 with the claude-opus-5-5 model.
-https://code.claude.com/docs/en/code-review-local
-
-The medium and high prompts were identical. They share review-medium-high.md.
-The max prompt is the version with the Agent tool available.

@@ -1,0 +1,19 @@
+review-me adapts reviewer-prompt.md from rubric.md in OpenAI Codex, tag
+rust-v0.178.0-alpha.5, licensed under the Apache License 2.0 in LICENSE.
+https://github.com/openai/codex/blob/9776d3c2ab8e0f822058177ea4db70103e76fcd6/codex-rs/prompts/templates/review/rubric.md
+
+review-me shortened the review criteria, added checks for wrong lines,
+removed behaviour, affected callers and simpler code, added the standard and
+deep review depths, and extended the project rules to local instruction
+files. The checks for wrong lines, removed behaviour and affected callers
+follow the review angles of Claude Code's /code-review
+(https://code.claude.com/docs/en/code-review-local). Reviewers return every
+problem with a stated trigger as concise findings, without JSON or
+confidence scores.
+
+OpenAI Codex
+Copyright 2025 OpenAI
+
+This project includes code derived from [Ratatui](https://github.com/ratatui/ratatui), licensed under the MIT license.
+Copyright (c) 2016-2022 Florian Dehau
+Copyright (c) 2023-2025 The Ratatui Developers
