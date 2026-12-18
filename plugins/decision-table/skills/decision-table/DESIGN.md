@@ -15,6 +15,8 @@ The reader has a very short attention span (ADHD). The page must help them gathe
 - **No local server.** The page stays a `file://` page, so a table reopened from the browser history still loads after the watcher has stopped. Downloads clutter the browser history, the user rejected that. localStorage cannot be read by the harness. The handoff is the clipboard: Save copies JSON, and the script reads it with the OS's own clipboard tool.
 - **The calling agent does as little as possible.** It writes one `table.json`, runs one `ask` command, and reads the answers from that command's output. `SKILL.md` holds only that path: the format, the command and how to read the answers. Page details live in this file, which only maintainers read. The user asked for this to save tokens and to keep the agent's attention on its task.
 - **Save never locks.** The user can save any number of times. Each save is a full snapshot, and the latest save wins.
+  The first save ends the background command. Only when the user reports another save does the agent run `wait <folder> 0`.
+  This reads the clipboard once and exits. Copying something else before the check replaces the saved answers on the clipboard.
 
 ## Colour
 
@@ -100,8 +102,10 @@ Run `node --test` on `tests/`, then run the loop end to end:
 
 1. Write a `table.json` with Turkish text, a `tones` column and backticks.
 2. Run `ask` in the background.
-3. Click Yes, No and Unclear, add a note, and save. Check that the tab closes and the output holds the answers. Run `wait`, reopen the tab from the history and save again.
-4. Check that `decisions.json` holds the latest save with intact Turkish letters.
+3. Click Yes, No and Unclear, add a note, and save. Check that the tab closes, `ask` exits with the answers and no watcher remains.
+4. Reopen the tab from history, change a note and save again. Confirm that the agent leaves the clipboard alone until you report the new save.
+   Then check that `wait <folder> 0` updates `decisions.json` with the latest save and preserves Turkish letters.
+   Repeat the check without another save and confirm it exits with code 2.
 5. Check both themes, the card and table views, and a narrow window.
 
 Restore the user's clipboard afterwards.
