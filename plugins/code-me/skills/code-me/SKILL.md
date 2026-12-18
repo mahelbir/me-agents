@@ -147,7 +147,7 @@ it: never pass your decision off as the user's.
 
 - **Small:** the tests pass and you look at the diff yourself.
 - **Medium and Large:** at the end of the job, start the `review-me` skill yourself. Put the target and the user's mode
-  in its argument. A Large job also has one reviewer per task (see the reference).
+  in its argument. A Large job also passes `deep` and has one reviewer per task (see the reference).
 - A finding that suggests deleting a feature the user asked for because it "is unused" is **Not needed**. If the
   feature does not work, it is made to work.
 - "Not needed" findings from task reviews only go into the log; the user is not told mid-job. At the end of the job
