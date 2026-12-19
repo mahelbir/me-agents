@@ -34,7 +34,7 @@ Decision tables, approved plans and other chat leave the mode as it is.
 
 ## Steps
 
-1. **Review.** Start one reviewer: a native subagent with fresh context that reviews read-only and directly, without delegating.
+1. **Review.** Start one reviewer: a subagent of the harness with fresh context that reviews read-only and directly, without delegating.
    Never launch a separate review CLI. Give the reviewer the repo path, the scope's exact diff commands
    (such as `git diff origin/HEAD...HEAD` and `git diff HEAD`, or `gh pr diff 123`), the depth and the review notes.
    Then give it the absolute path of the [reviewer prompt](references/reviewer-prompt.md), or its text if inaccessible.
@@ -46,17 +46,19 @@ Decision tables, approved plans and other chat leave the mode as it is.
 
    **Model.** Use the model the user named. Without one, the maker of the session's model decides:
    the latest Opus for Anthropic, the latest Astra for OpenAI, the latest Neon for Google.
-   Take the newest model of that name the harness offers.
+   Take the newest model of that name the harness offers. For any other maker it is the session's own model.
 
    **Effort.** Use the effort the user named. Without one, use `medium` for `standard` and `high` for `deep`,
-   or the nearest level the model has.
+   or the nearest level the model has. On any other maker's model it is the session's own effort.
 
    If the harness cannot select the model or set the effort, the session's own stays.
 
    - In Claude Code use `Agent` with `subagent_type: "general-purpose"`, `model` and `effort`.
    - In Codex use `spawn_agent` with `fork_turns: "none"`, `model` and `reasoning_effort`.
-   - In OpenCode use `subagent` with the model and its effort variant as `provider/model#variant`.
-   - In Antigravity use `invoke_subagent` with `TypeName: "self"` and `Model: "inherit"`.
+   - When the session's own call cannot carry both and the harness offers another that can, use that one.
+     T3 Code's `delegate_task` is one, with the model and the effort in `target` as `orchestrator_capabilities`
+     lists them.
+   - In Antigravity with no such call use `invoke_subagent` with `TypeName: "self"` and `Model: "inherit"`.
 
    Wait for the review before changing files. If the reviewer stalls, request partial findings with a time limit.
    Stop an unresponsive reviewer and complete the review yourself with the reviewer prompt.

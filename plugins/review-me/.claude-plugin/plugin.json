@@ -1,6 +1,6 @@
 {
   "name": "review-me",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "Reviews your code changes and fixes the problems it finds.",
   "author": {
     "name": "Mahmuthan Elbir",
