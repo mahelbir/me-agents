@@ -10,11 +10,16 @@ where the details live. It never restates what the code already owns. Every line
 its scope, so each must earn its place: the bar isn't "is this true?" but "would a capable developer waste time without
 it?".
 
-## State the rule, not the rationale
+## State the rule and its reason
 
-Write the decision by itself. Cut the justification, the trade-off story, and the alternatives that lost — "Validate at
-the route layer", never "handlers kept duplicating checks, so we validate at the route layer". Write one short clause of
-reasoning only when the rule is unusable without it; never a sentence of background.
+Write the decision, and add the reason behind it in one clause when a reader cannot find that reason by looking:
+"Validate at the route layer, so every handler receives checked input". An agent that knows the reason applies the rule
+correctly to a case the line never names. A reason is written in the present tense and stays true for as long as the
+rule stands.
+
+Leave out the backstory: the problem that came before the rule, the trade-off weighed, and the alternatives that lost.
+"Handlers kept duplicating checks, so we validate at the route layer" is backstory, told in the past tense, and it
+belongs in git history.
 
 ## Logic and signposts, never code
 
@@ -55,11 +60,16 @@ Keep the durable rule; drop the number. A genuine dead-code note belongs in a TO
 ## Point at files — and mind the @ mechanic
 
 A bare `@path` (no backticks) is a real *import*: agent loads that file's full contents into context every session.
-Backticks make the same text an inert literal. So route each reference by whether you want it loaded:
+Backticks make the same text an inert literal, a pointer the agent opens on demand. So route each reference by whether
+every session needs the whole file:
 
-- **Manifest/config** whose general info is worth having on hand → import it bare (written `@package.json`,
-  `@.env.example`, `@tsconfig.json`, no backticks). If such an import is broken (a relative path that resolves to
-  nothing), repair the path — a working import, not a downgrade to a pointer.
+- **Instruction text every session needs** (the shared `AGENTS.md` a `CLAUDE.md` wraps) → import it bare (written
+  `@AGENTS.md`, no backticks). If such an import is broken (a relative path that resolves to nothing), repair the
+  path — a working import, not a downgrade to a pointer.
+- **Manifest/config** (`package.json`, `.env.example`, `tsconfig.json`) → no import, and no line that only names it: an
+  import loads the whole file every session, and the agent finds a manifest in its standard place by looking. Write a
+  line only for what the manifest cannot say (which command fits which job, what must run before it), with each name
+  in backticks.
 - **Code / source location** → a plain backticked path, opened on demand (`src/core/base-service.ts`). Never a bare
   `@` — importing a source file every session is wasteful.
 - **Not a file** (npm package, CSS at-rule, path alias) → a backticked literal (`@tanstack/react-form`, `@layer`), so
@@ -68,7 +78,7 @@ Backticks make the same text an inert literal. So route each reference by whethe
   inside it, or point at the folder in backticks.
 
 Never inline what a file already holds — a manifest's scripts, a template's env-var names, a route table, lint rules.
-Point at the file and let it answer "what exactly is in there?".
+The file itself answers "what exactly is in there?"; point at it only where the agent would not look for it.
 
 ## Keep it lean (~200-line target)
 

@@ -26,7 +26,7 @@ say so in the report and let the user decide.
 Update only for changes that affect how the project works at a high level:
 
 - New architectural layers, modules, or directories with a distinct purpose
-- New or changed commands (build, test, dev, lint)
+- A new or changed command the manifest cannot explain: which job it fits, what must run before it
 - New reusable base classes, mixins, or helper methods that other code inherits
 - New validation, authentication, or authorization patterns
 - New background job, script, or worker patterns
@@ -65,13 +65,6 @@ Illustrations of the guide's rules. When an example and the guide disagree, the 
 ### Worth adding
 
 ```markdown
-## Build
-
-`npm run build:prod` — full production build with optimization
-`npm run build:dev` — fast dev build, no minification
-```
-
-```markdown
 ## Gotchas
 
 - Tests must run sequentially (`--runInBand`) — they share a database
@@ -98,15 +91,16 @@ Each carries something a reader cannot recover by opening one file.
 | "We fixed a bug where the login button didn't work." | Not a pattern — that's git history |
 | Three paragraphs explaining what a JWT is | General knowledge; only the project's choice earns lines |
 
-### Rationale, trimmed
+### Reason kept, backstory cut
 
-- **Wrong:** "Because each page hand-rolled its own loading state and kept forgetting the paused case, and because we
-  did not want a third copy of that logic, every list screen now goes through the shared query boundary."
-- **Right:** "Every list screen goes through the shared query boundary."
+- **Wrong** (backstory): "Because each page hand-rolled its own loading state and kept forgetting the paused case, and
+  because we did not want a third copy of that logic, every list screen now goes through the shared query boundary."
+- **Right** (rule and reason): "Every list screen goes through the shared query boundary, which owns the loading, error
+  and paused states."
+- **Right** (reason as a warning): "Do not give such a folder an `index.js`, because autoload treats a directory that
+  has one as a single plugin."
 
-A clause earns its place only as a warning about what silently breaks — "do not give such a folder an `index.js` —
-autoload would treat the directory as a single plugin" — never as a history of the decision. Strike the reason and
-re-read: if the line still tells the reader what to do, the reason was background.
+An existing line keeps its reason clause while the reason is still true; only the backstory around it goes.
 
 ### Signatures, cut back to the role
 
@@ -121,21 +115,22 @@ If renaming or reordering a parameter would falsify the line, it is transcribing
 
 - **Wrong** (enumerated): "`components/common/` holds `icon-button`, `link-button`, `page-header`, … (eleven files)"
 - **Right** (pattern + pointer): "shared, non-feature components live in `components/common/` — one concern per file"
-- **Wrong** (count carrying a rationale): "three pages hand-rolled `isPending` and each forgot the paused state"
-- **Right** (rule alone): "list screens use the shared query boundary, never a hand-rolled `isPending`/`isError`"
+- **Wrong** (count carrying backstory): "three pages hand-rolled `isPending` and each forgot the paused state"
+- **Right** (rule alone): "list screens take their loading and error states from the shared query boundary"
 
 If adding or deleting a file, or wiring up one more caller, would falsify the line, it is a snapshot.
 
 ### Signposts
 
-```markdown
-Scripts: @package.json
-Env vars: @.env.example
-Base service: `src/core/base-service.ts` — constructor injection for the DB handle, one entry point per service.
-```
+- **Wrong** (manifest imported): "Scripts: @package.json"
+- **Wrong** (manifest restated): "`npm run dev` starts the dev server, `npm run lint` runs the linter"
+- **Right** (what the manifest cannot say): "Run `db:seed` before `test:e2e`, because the end-to-end suite reads the
+  seeded rows."
+- **Right** (code pointer): "Base service: `src/core/base-service.ts` — constructor injection for the DB handle, one
+  entry point per service."
 
-A broken bare import is repaired, never downgraded to a pointer: inside `apps/api/AGENTS.md`, `@apps/api/package.json`
-resolves relative to the file to a nonexistent nested path — fix it to `@package.json`.
+A broken bare import of instruction text is repaired, never downgraded to a pointer: inside `apps/api/CLAUDE.md`,
+`@apps/api/AGENTS.md` resolves relative to the file to a nonexistent nested path — fix it to `@AGENTS.md`.
 
 ## Wording a Line
 

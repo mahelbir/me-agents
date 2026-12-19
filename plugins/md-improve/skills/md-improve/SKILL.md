@@ -18,19 +18,19 @@ file covering the same directory.
 ## Ground Rules
 
 **Read [references/agents-md.md](references/agents-md.md) before drafting any edit.** It is the authority on what
-belongs in an AGENTS.md — the core principle, rule-not-rationale, logic-and-signposts, statelessness, the `@` mechanic,
+belongs in an AGENTS.md — the core principle, rule-and-reason, logic-and-signposts, statelessness, the `@` mechanic,
 the ~200-line target, root-vs-nested, and what never goes in. Those rules are not repeated here; this skill wraps an
 audit workflow around them. Worked examples and the operational detail are in
 [references/update-guidelines.md](references/update-guidelines.md).
 
 These rules belong to the audit itself, not to the guide:
 
-- **Significant changes only.** New patterns, layers, commands, or integrations warrant an update. Bug fixes, renames,
+- **Significant changes only.** New patterns, layers, workflows, or integrations warrant an update. Bug fixes, renames,
   and another endpoint following an existing convention do not. When unsure, don't update.
 - **Don't create new AGENTS.md files.** Update the ones that exist; if a subtree looks like it needs its own, say so
   in the report and let the user decide.
 - **Only defects drive removals.** Every proposed removal names its defect — stale, inlined, restated, redundant, or
-  rationale prose. Valid content stays at any file length: the guide's ~200-line target shapes how new lines are
+  backstory. Valid content stays at any file length: the guide's ~200-line target shapes how new lines are
   written, not what the audit proposes. The line count is a plain number in the report and never the reason for a
   suggestion; the user keeps long files on purpose and rejects length-only trims.
 

@@ -20,16 +20,16 @@ space: the user asked for an audit and the answer is "nothing to do", so the evi
 
 | Criterion            | Score | Notes                                          |
 |----------------------|-------|------------------------------------------------|
-| Commands/workflows   | 20/20 | Build, test, dev, lint all documented          |
+| Commands/workflows   | 20/20 | Scripts findable; seed-before-e2e order noted  |
 | Architecture clarity | 20/20 | Directory map current, entry points named      |
 | Currency             | 18/20 | `scripts/seed.sh` reference is one commit old  |
 | Actionability        | 20/20 | Commands copy-paste cleanly                    |
 | Non-obvious patterns | 8/10  | Redis IPv6 quirk documented; queue ordering not|
 | Conciseness          | 7/10  | Auth section restates what the code shows      |
 
-**Checked:** stale commands, missing sections, outdated architecture, inlined content that belongs behind `@`,
-stateful snapshots (enumerated file lists, caller counts), dangling empty section headings, redundancy against nested
-files.
+**Checked:** stale commands, missing sections, outdated architecture, inlined content a file already holds, imported
+manifests, stateful snapshots (enumerated file lists, caller counts), dangling empty section headings, redundancy
+against nested files.
 
 **Result:** current — no changes needed.
 
@@ -60,9 +60,9 @@ plan, not to reproduce it.
 ### `AGENTS.md` — Score: 68/100 (Grade: C) · 187 → 175 lines
 
 - `-` **Header** — legacy `CLAUDE.md is a symlink` marker on line 1 (-1)
-- `+` **Commands** — no test command documented; `pnpm test:e2e` was added this session (+2)
+- `+` **Commands** — `pnpm test:e2e` was added this session and needs `pnpm db:seed` first; nothing says so (+2)
 - `~` **Architecture** — `src/workers/` was renamed to `src/jobs/`; the map still names the old path (±0)
-- `-` **Dependencies** — package list inlined; replace with `Dependencies: @package.json` (-13)
+- `-` **Dependencies** — package list inlined; the manifest already holds it (-13)
 
 ### `services/worker/AGENTS.md` — Score: 80/100 (Grade: B) · 61 lines — no changes
 
@@ -89,10 +89,10 @@ Use these in Branch B so the shape of each change is readable at a glance:
 
 - `+` — new content being added
 - `~` — existing content being corrected
-- `-` — content being removed or replaced by an `@` reference
+- `-` — content being removed or replaced by a pointer
 
 Each line names the section, states what changes, and gives the reason. The reason is the part the user actually
-evaluates — "no test command documented" tells them whether the edit is warranted; "add commands" doesn't.
+evaluates — "nothing says to seed first" tells them whether the edit is warranted; "add commands" doesn't.
 
 ## Reporting Anomalies
 

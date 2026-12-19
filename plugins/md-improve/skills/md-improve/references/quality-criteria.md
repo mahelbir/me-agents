@@ -10,7 +10,7 @@ Four criteria carry 20 points each and two carry 10, which is what "High" and "M
 
 | Criterion            | Points | Question it answers                             |
 |----------------------|--------|-------------------------------------------------|
-| Commands/workflows   | 20     | Are build, test, dev, lint commands documented? |
+| Commands/workflows   | 20     | Can an agent find and pick the right command?   |
 | Architecture clarity | 20     | Is directory structure and purpose clear?       |
 | Currency             | 20     | Does documentation match actual project state?  |
 | Actionability        | 20     | Can a developer act on this immediately?        |
@@ -19,12 +19,17 @@ Four criteria carry 20 points each and two carry 10, which is what "High" and "M
 
 ### 1. Commands/Workflows (20)
 
-- **20** — every command needed to work in this scope is present with enough context to pick the right one, and the
-  development workflow is clear
-- **15** — most commands present, some missing context (e.g. a build command with no note on dev vs prod)
-- **10** — basic commands only, no sense of workflow
-- **5** — a few commands, obvious ones missing
-- **0** — no commands documented
+A manifest in its standard place counts as found: the agent reads it by looking, so the file scores on what the
+manifest cannot say. A file with no command line at all scores 20 when the manifest's own names already tell the agent
+which command to pick.
+
+- **20** — an agent can find every command this scope needs and pick the right one: the manifest's own names settle
+  most choices, and the file settles the rest (which command fits which job, what must run before it, a required flag)
+- **15** — every command can be found, one choice or ordering is left unexplained (e.g. two test commands with no word
+  on which one CI runs)
+- **10** — every command can be found, the workflow between them is unclear in several places
+- **5** — a command the agent needs lives where it would not look, and the file does not point there
+- **0** — an agent cannot work out how to build, test or run this scope
 
 ### 2. Architecture Clarity (20)
 
@@ -67,10 +72,10 @@ moment (counts, tallies, enumerated file lists) and no changelog accretion.
 ### 6. Conciseness (10)
 
 This criterion measures density, line by line; a file dense the whole way through scores 10 at any length. When
-padding costs points, the fix is usually inlined content that belongs behind an `@` import or a pointer.
+padding costs points, the fix is usually inlined content that a file already holds.
 
-- **10** — every line earns its place; rules stand alone, no filler, no rationale prose, no redundancy with what the
-  code already says
+- **10** — every line earns its place; a rule carries at most a clause of reason, no filler, no backstory, no redundancy
+  with what the code already says
 - **7** — mostly tight but padded in places
 - **4** — verbose or padded across much of the file
 - **0** — mostly filler or restates the obvious
@@ -117,12 +122,14 @@ omitting:
 - Commands that would fail today — wrong paths, renamed scripts, missing prerequisites
 - References to files or directories that were deleted or moved
 - Outdated framework or runtime versions
-- Content inlined that should be an `@` reference: dependency lists, env var names, model fields, route tables, lint
-  rules, CI steps. See `update-guidelines.md` for the full rule.
+- Content inlined that a file already holds: scripts, dependency lists, env var names, model fields, route tables, lint
+  rules, CI steps. See `agents-md.md` for the full rule.
+- A bare `@` on a manifest or config file (`@package.json`, `@.env.example`) — the import inlines the whole file every
+  session; remove it
 - A bare `@` on a directory (`@docs/`, `@.reference/`) — it resolves to nothing and loads nothing; import the files by
   name or backtick the path
-- Rationale prose — a rule wrapped in its justification, the problem it solved, the trade-off weighed, or the
-  alternatives that lost; strike the reason and check whether the line still tells the reader what to do
+- Backstory — a rule wrapped in the problem that came before it, the trade-off weighed, or the alternatives that lost;
+  the clause that gives the rule's reason stays
 - Stateful snapshots or changelog accretion — "used in N places", enumerated lists of a directory's current files, a
   "Recent Changes" section; the file should read the same on its fiftieth update as its first
 - A section heading with no body under it — leftover scaffolding (`## Gotchas` with nothing beneath); remove the
