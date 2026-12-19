@@ -8,6 +8,8 @@ Public repository of an AI agent setup, published as a plugin marketplace.
   own.
 - Every skill's `SKILL.md` frontmatter lists `Skill` in `allowed-tools`, added to any list the skill already has.
 - Skills run in any agent harness: a harness-specific tool or path appears only as one option beside the neutral way.
+- Skill content is written for an agent: write and edit it with the `writing-for-agents` and `skill-creator` skills.
+  `no-ai-slop` matches only text a person reads.
 - A plugin works in Claude Code, Codex and Antigravity, its hooks included; only a mod is for Claude Code alone. Before
   writing a hook, read the hook docs of [Claude Code](https://code.claude.com/docs/en/hooks.md) and
   [Codex](https://learn.chatgpt.com/docs/hooks.md), and for Antigravity its built-in `agy-customizations` skill,
