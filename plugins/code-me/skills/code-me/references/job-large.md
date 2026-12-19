@@ -97,8 +97,8 @@ round.
 
 ## End of the job
 
-1. Start the `review-me` skill yourself; put the branch, `deep` and the user's mode in its argument. Pass the list of deferred
-   small findings as a note.
+1. Start the `review-me` skill yourself; put the branch, `deep`, the user's mode and any model or effort the user named
+   in its argument. Pass the list of deferred small findings as a note.
 2. Hand all of review-me's findings to **one** fix agent. Do not open an agent per finding.
 3. Check briefly yourself by summing up your decisions, or, after a large fix, run one thorough re-review.
 4. Group the commits ([commit-grouping.md](commit-grouping.md)), run the whole test suite on the grouped head, and merge

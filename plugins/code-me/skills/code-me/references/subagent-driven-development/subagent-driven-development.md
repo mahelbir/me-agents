@@ -85,42 +85,48 @@ Before dispatching Task 1, read [references/preflight.md](references/preflight.m
 and run the conflict scan it describes. Its table and `Decision:` lines go in
 the ledger.
 
-## Model Selection
+## Model and Effort
 
-When the user's global instructions set a model and effort for subagents, use them for every role below, and escalate by effort where this section escalates by model. Without such a rule, use this section as written.
+Every subagent runs on the same model, and its role sets its effort. Name
+both in every dispatch: an omitted one silently inherits the session's.
 
-Use the least powerful model that can handle each role to conserve cost and increase speed.
+**Model.** Use the model the user named for the job, in the request or the
+chat. Without one, use the model the user's global instructions set for
+subagents. Without that, the maker of the session's model decides: the latest
+Opus for Anthropic, the latest Astra for OpenAI, the latest Neon for Google;
+take the newest model of that name the harness offers. For any other maker it
+is the session's own model. When the harness cannot run a model the user
+named, say so in one line and take the next rule down.
 
-**Mechanical implementation tasks** (isolated functions, clear specs, 1-2 files): use a fast, cheap model. Most implementation tasks are mechanical when the brief is well-specified.
+**Effort.** Use the effort the user named for the job, or else the one the
+user's global instructions set for subagents, for every role. Without either,
+the role sets it, `medium` or `high`, or the nearest level the model has:
 
-**Integration and judgment tasks** (multi-file coordination, pattern matching, debugging): use a standard model.
+- `medium`, the default: a mechanical implementation task (isolated
+  functions, a complete spec, 1-2 files) and an integration or judgment task
+  (several files that must fit together, pattern matching, debugging).
+- `high`: an architecture or design task, one that needs design judgment or
+  broad codebase understanding.
 
-**Architecture and design tasks**: use the most capable available model.
+A review takes `high` for a risky diff, such as a subtle concurrency change,
+and `medium` for any other.
 
-**Review tasks**: choose the model with the same judgment, scaled to the
-diff's size, complexity, and risk. A small mechanical diff does not need the
-most capable model; a subtle concurrency change does. Scoped re-reviews of
-small fix diffs take a cheap-to-mid tier.
+On any other maker's model, every role runs at the session's own effort.
 
-**Fix-loop escalation (rounds 4-5)**: use a model at least one tier above
-the implementer that got stuck.
+**One step up** raises a stuck subagent's effort to the next level the model
+has, up to `high`, whichever rule set the first one. A subagent already at
+`high` or above keeps its level. The fix loop's rounds 4-5 and a BLOCKED
+re-dispatch take it.
 
-**Always specify the model explicitly when dispatching a subagent.** An
-omitted model inherits your session's model — often the most capable and
-most expensive — which silently defeats this section.
+**The call.** Dispatch through the subagent call that can carry both, and
+set whichever of the two it lets you set: only the other stays the session's.
 
-**Turn count beats token price.** Wall-clock and context cost scale with how
-many turns a subagent takes, and the cheapest models routinely take 2-3× the
-turns on multi-step work — costing more overall. Use a mid-tier model as the
-floor for reviewers and for implementers working from prose descriptions.
-When the task's brief contains the complete code to write, the
-implementation is transcription plus testing: use the cheapest tier for
-that implementer. Single-file mechanical fixes also take the cheapest tier.
-
-**Task complexity signals (implementation tasks):**
-- Touches 1-2 files with a complete spec → cheap model
-- Touches multiple files with integration concerns → standard model
-- Requires design judgment or broad codebase understanding → most capable model
+- When the session's own call cannot carry both and the harness offers
+  another that can, use that one. T3 Code's `delegate_task` is one, with the
+  model and the effort in `target` as `orchestrator_capabilities` lists them.
+- In Antigravity with no such call, `invoke_subagent` takes a model tier in
+  place of both, so the role picks the tier: `flash` for a mechanical task,
+  `inherit` for any other `medium` role, `pro` for a `high` role.
 
 ## The Task Loop
 

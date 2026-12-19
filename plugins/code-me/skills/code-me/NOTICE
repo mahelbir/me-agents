@@ -6,7 +6,8 @@ code-me includes files adapted from superpowers by Jesse Vincent
 
 - references/subagent-driven-development/, from skills/subagent-driven-development.
   Changes: wired to code-me's Large-job rules in references/job-large.md, to
-  its decision order and to its review labels.
+  its decision order and to its review labels; every subagent runs on one
+  model, and its role sets its effort in place of its model tier.
 - references/using-git-worktrees.md, from skills/using-git-worktrees. Changes:
   code-me's Large size stands as the consent to create a worktree, and the
   files git does not track that the work needs are copied into the new tree.

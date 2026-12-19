@@ -2,7 +2,7 @@
 name: code-me
 description: A working method that carries a software job from request to main, scaled to its size (Small, Medium, Large). Takes decisions with grill-me, writes the test before the code, settles details on its own, runs review-me at the end and merges into main. Runs only when the user types /code-me.
 disable-model-invocation: true
-argument-hint: "<job> [auto | balanced | ask]"
+argument-hint: "<job> [auto | balanced | ask] [model] [effort]"
 allowed-tools: Skill
 ---
 
@@ -14,7 +14,7 @@ where the job has truly grown. Research goes to a subagent at every size. Every 
 merge, a subagent that writes code reads the project from scratch, a log file needs upkeep.
 
 The text after `/code-me` is free: the job's description and, optionally, a mode (`auto`, `balanced` or `ask`, in any
-wording). Without a mode, **auto** applies.
+wording) and a model or an effort for the subagents and the review. Without a mode, **auto** applies.
 
 ## 1. Preparation
 
@@ -146,8 +146,9 @@ it: never pass your decision off as the user's.
 ## 8. Review
 
 - **Small:** the tests pass and you look at the diff yourself.
-- **Medium and Large:** at the end of the job, start the `review-me` skill yourself. Put the target and the user's mode
-  in its argument. A Large job also passes `deep` and has one reviewer per task (see the reference).
+- **Medium and Large:** at the end of the job, start the `review-me` skill yourself. Put the target, the user's mode
+  and any model or effort the user named in its argument. A Large job also passes `deep` and has one reviewer per task
+  (see the reference).
 - A finding that suggests deleting a feature the user asked for because it "is unused" is **Not needed**. If the
   feature does not work, it is made to work.
 - "Not needed" findings from task reviews only go into the log; the user is not told mid-job. At the end of the job

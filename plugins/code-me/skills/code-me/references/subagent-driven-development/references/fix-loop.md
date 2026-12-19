@@ -24,11 +24,11 @@ dispatch a fresh implementer carrying the brief path, the report-file path,
 and the findings — the report file is the persistent memory either way.
 
 **Rounds 4-5 — dispatch a fresh implementer one step up** (per
-subagent-driven-development.md's Model Selection), with the brief path, the report-file path, the open
+subagent-driven-development.md's Model and Effort), with the brief path, the report-file path, the open
 findings, and this framing: "A prior implementer attempted this task
 [N] times; you own it now. Read the report file for what was tried." A loop
 that survives three resumes usually means the implementer cannot see its
-own problem — fresh eyes and a capability bump in one move.
+own problem — fresh eyes and more effort in one move.
 
 **Every round, either way:** the implementer fixes, re-runs the tests
 covering the amended code, appends its fix report to the same report file,

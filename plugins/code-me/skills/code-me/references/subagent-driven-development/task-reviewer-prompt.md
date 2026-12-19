@@ -10,9 +10,10 @@ more, nothing less) and is well-built (clean, tested, maintainable)
 ```
 Subagent (general-purpose):
   description: "Review Task N (spec + quality)"
-  model: [MODEL — REQUIRED: choose per subagent-driven-development.md's Model
-         Selection; an omitted model silently inherits the session's most
-         expensive one]
+  model: [MODEL — REQUIRED: per subagent-driven-development.md's Model and
+         Effort; an omitted model silently inherits the session's]
+  effort: [EFFORT — REQUIRED: per the same section; an omitted effort
+          silently inherits the session's]
   prompt: |
     You are reviewing one task's implementation: first whether it matches its
     requirements, then whether it is well-built. This is a task-scoped gate,
@@ -186,8 +187,8 @@ Subagent (general-purpose):
 ```
 
 **Placeholders:**
-- `[MODEL]` — REQUIRED: reviewer model per subagent-driven-development.md's
-  Model Selection
+- `[MODEL]`, `[EFFORT]` — REQUIRED: the reviewer's model and effort per
+  subagent-driven-development.md's Model and Effort
 - `[BRIEF_FILE]` — REQUIRED: the task brief file (`<workspace>/task-N-brief.md`,
   the same file the implementer worked from)
 - `[GLOBAL_CONSTRAINTS]` — the binding requirements copied verbatim from
