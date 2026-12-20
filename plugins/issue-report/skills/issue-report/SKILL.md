@@ -8,6 +8,34 @@ allowed-tools: Skill
 
 A maintainer reads the report cold: they never saw our setup and they owe us nothing. A report that turns out to be our own mistake, or a copy of an existing one, costs their time and our credibility. So a report goes out only after three gates: the bug or the missing feature is **theirs**, no **near match** already covers it, and the user approved the exact text.
 
+## Parallel scans
+
+Each of steps 1 to 3 has a **scan**: a part that only reads and needs no other step's result. A finding has three, and they run in the background from the start while you work on the rest of step 1.
+
+| Scan | Reads | Reports |
+|---|---|---|
+| **Docs scan**, for a bug | Step 1: the docs for the behaviour | what they say about it, quoted, with links |
+| **Surface scan**, for a feature request | Step 1: the project's whole surface | every close candidate, with where it lives and how to call it |
+| **Tracker scan** | Step 2: every search, then every near match in full | each query with its hit count; each near match with its link, its state (close reason, locked) and the lines that match ours |
+| **Rules scan** | Step 3: the templates, `CONTRIBUTING.md`, the issues and the README | every template and `config.yml` saved unchanged in the folder its brief names; the CONTRIBUTING rules; the language |
+
+As soon as the finding and the repository are known, start one subagent per scan, all in one message, in the background where the harness can. A subagent does not see the chat, so its brief carries:
+
+- the finding as far as it is known: what happens or what is missing, the exact error text, the component, our version and platform;
+- `O/R` and its platform;
+- its step's places to look and commands;
+- what to report, from the table, with a link for every claim, and a scratchpad folder for the files it saves;
+- its limit: it reads and reports, and posting and deciding stay with the main chat.
+
+Meanwhile do the rest of step 1 yourself: the release check, then the minimal reproduction (bug) or a trial of each candidate the surface scan reports (feature request). Verdicts, the template choice, the prose skill and every stop stay with you.
+
+- A scan's report is a lead, not evidence. Open the source yourself where the outcome rests on it: a near match whose verdict is not Related, and a doc line or an option that stops the report or changes its kind.
+- The scans start before step 1 has settled the finding. A new error text or component name from step 1 gets one more tracker search from you. A bug that becomes a feature request starts the surface scan and gets a tracker search for the capability.
+- When a step reaches a stop, stop the scans still running.
+- Without subagents, do each scan yourself as its step says. Do the same for a scan that fails or hangs, after stopping it.
+
+Step 4 starts when steps 1, 2 and 3 have each met their done-when.
+
 ## 1. Prove it is theirs
 
 Treat the finding as ours until the evidence says otherwise. Our side means our code, config, usage, fork, local patches, cache, pinned version, wrappers and plugins, a platform the project does not support, or a search that missed what the project already offers.
@@ -100,6 +128,6 @@ These commands run the same on macOS, Linux and Windows (bash, zsh, Git Bash, Po
 | Comment | `gh issue comment <N> -R O/R -F <file>` | `glab api projects/<O%2FR>/issues/<N>/notes -X POST -F body=@<file>` |
 | Attach a file | add `--attach <file>` | add `--attach <file>` (experimental) |
 
-Once the URL is confirmed, delete every file this report created in the scratchpad or temp folder: the draft, the body file, attachments, reproductions and clones. The report now lives on the tracker. When the output is missing or unclear, keep the files and search the tracker for the exact title before any retry, so the report never goes out twice.
+Once the URL is confirmed, delete every file this report created in the scratchpad or temp folder: the draft, the body file, attachments, reproductions, clones and the templates a scan saved. The report now lives on the tracker. When the output is missing or unclear, keep the files and search the tracker for the exact title before any retry, so the report never goes out twice.
 
 Done when: the command printed the issue or comment URL, you gave it to the user, and the report's temp files are gone.
