@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,9 +9,15 @@ import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { BRIDGE_STARTER_ENV, BRIDGE_TOKEN_HEADER, bridgePollPathOf } from "../bridge/ide-selection-bridge-contract.mjs";
+import {
+  BRIDGE_STARTER_ENV,
+  BRIDGE_TOKEN_HEADER,
+  bridgePollPathOf,
+  bridgeSelectionPathOf,
+} from "../bridge/ide-selection-bridge-contract.mjs";
 
-const BRIDGE_STARTER_PATH = fileURLToPath(new URL("../bridge/ide-selection-bridge-starter.mjs", import.meta.url));
+const PLUGIN_FOLDER = fileURLToPath(new URL("..", import.meta.url));
+const BRIDGE_STARTER_PATH = join(PLUGIN_FOLDER, "bridge", "ide-selection-bridge-starter.mjs");
 const WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const IDE_AUTH_TOKEN = "test-token";
 const ENGINE_VERSION = "2.1.0-test";
@@ -133,16 +139,17 @@ const writeIdeLocks = async (ideLocks) => {
   return configFolder;
 };
 
+const isolatedEnvOf = (configFolder) => ({
+  ...process.env,
+  HOME: configFolder,
+  USERPROFILE: configFolder,
+  CLAUDE_CONFIG_DIR: configFolder,
+});
+
 const runBridgeStarter = (configFolder, bridgeEnv = {}) =>
   new Promise((resolve, reject) => {
     const starterProcess = spawn(process.execPath, [BRIDGE_STARTER_PATH, ENGINE_VERSION], {
-      env: {
-        ...process.env,
-        ...BRIDGE_STARTER_ENV,
-        CLAUDE_CONFIG_DIR: configFolder,
-        CLAUDE_PLUGIN_DATA: join(configFolder, "data"),
-        ...bridgeEnv,
-      },
+      env: { ...isolatedEnvOf(configFolder), ...BRIDGE_STARTER_ENV, ...bridgeEnv },
     });
     let starterOutput = "";
     let starterErrors = "";
@@ -653,12 +660,46 @@ describe("ide-selection bridge", { concurrency: true }, () => {
 
   test("falls back to a local port when the socket's path would be too long", async () => {
     const configFolder = await writeIdeLocks([]);
-    const bridgeAddress = await runBridgeStarter(configFolder, { CLAUDE_PLUGIN_DATA: join(configFolder, "d".repeat(100)) });
+    const homeFolder = join(configFolder, "d".repeat(100));
+    await mkdir(homeFolder);
+    const bridgeAddress = await runBridgeStarter(configFolder, { HOME: homeFolder, USERPROFILE: homeFolder });
     try {
       assert.equal(bridgeAddress.socketPath, null);
       assert.match(bridgeAddress.url, /^http:\/\/127\.0\.0\.1:\d+$/);
       assert.equal((await askBridge(bridgeAddress, "/ping")).status, 200);
     } finally {
+      stopBridgeProcess(bridgeAddress);
+      await rm(configFolder, { recursive: true, force: true });
+    }
+  });
+
+  test("listens on a socket in the home folder's shared data folder", { skip: process.platform === "win32" }, async () => {
+    const homeFolder = await mkdtemp("/tmp/ide-selection-");
+    const bridgeAddress = await runBridgeStarter(homeFolder);
+    try {
+      assert.equal(bridgeAddress.socketPath.startsWith(join(homeFolder, ".agents", "data", "ide-selection", "bridge-")), true);
+      assert.equal((await askBridge(bridgeAddress, "/ping")).status, 200);
+    } finally {
+      stopBridgeProcess(bridgeAddress);
+      await rm(homeFolder, { recursive: true, force: true });
+    }
+  });
+
+  test("stays while an IDE is connected, and exits the idle limit after it closes, not after the last retry", async () => {
+    const sessionFolder = sessionFolderNamed("ide-open");
+    const fakeIde = await startFakeIde();
+    const configFolder = await writeIdeLocks([ideLockFor(fakeIde, [sessionFolder])]);
+    const bridgeAddress = await runBridgeStarter(configFolder, { IDE_SELECTION_BRIDGE_IDLE_MS: "4000" });
+    try {
+      await waitFor(() => fakeIde.bridgeMessages.some((bridgeMessage) => bridgeMessage.method === "ide_connected"), "the connection");
+      await sleep(5000);
+      assert.equal(isProcessAlive(bridgeAddress.processId), true);
+      fakeIde.stop();
+      await sleep(3500);
+      assert.equal(isProcessAlive(bridgeAddress.processId), true);
+      await waitFor(() => !isProcessAlive(bridgeAddress.processId), "the bridge to exit", 2000);
+    } finally {
+      fakeIde.stop();
       stopBridgeProcess(bridgeAddress);
       await rm(configFolder, { recursive: true, force: true });
     }
@@ -675,6 +716,53 @@ describe("ide-selection bridge", { concurrency: true }, () => {
       await waitFor(() => !isProcessAlive(bridgeAddress.processId), "the bridge to exit", 3000);
     } finally {
       stopBridgeProcess(bridgeAddress);
+      await rm(configFolder, { recursive: true, force: true });
+    }
+  });
+
+  test("a bridge that a newer one follows leaves after the idle limit, while the newer one stays with the IDE", async () => {
+    const sessionFolder = sessionFolderNamed("superseded");
+    const fakeIde = await startFakeIde();
+    const configFolder = await writeIdeLocks([ideLockFor(fakeIde, [sessionFolder])]);
+    const idleEnv = { IDE_SELECTION_BRIDGE_IDLE_MS: "1500" };
+    const olderAddress = await runBridgeStarter(configFolder, idleEnv);
+    await sleep(2500);
+    const newerAddress = await runBridgeStarter(configFolder, { ...idleEnv, MCP_TIMEOUT: "20000" });
+    try {
+      assert.equal(isProcessAlive(olderAddress.processId), true);
+      await waitFor(() => !isProcessAlive(olderAddress.processId), "the older bridge to exit", 4000);
+      await sleep(2000);
+      assert.equal(isProcessAlive(newerAddress.processId), true);
+    } finally {
+      [olderAddress, newerAddress].forEach(stopBridgeProcess);
+      fakeIde.stop();
+      await rm(configFolder, { recursive: true, force: true });
+    }
+  });
+
+  test("a bridge that stalled and was replaced leaves after the idle limit", { skip: process.platform === "win32" }, async () => {
+    const sessionFolder = sessionFolderNamed("stalled");
+    const fakeIde = await startFakeIde();
+    const configFolder = await writeIdeLocks([ideLockFor(fakeIde, [sessionFolder])]);
+    const idleEnv = { IDE_SELECTION_BRIDGE_IDLE_MS: "1500" };
+    const stalledAddress = await runBridgeStarter(configFolder, idleEnv);
+    await sleep(2500);
+    process.kill(stalledAddress.processId, "SIGSTOP");
+    const freshAddress = await runBridgeStarter(configFolder, idleEnv);
+    try {
+      assert.notEqual(freshAddress.processId, stalledAddress.processId);
+      process.kill(stalledAddress.processId, "SIGCONT");
+      await waitFor(() => !isProcessAlive(stalledAddress.processId), "the stalled bridge to exit", 4000);
+      assert.equal(isProcessAlive(freshAddress.processId), true);
+    } finally {
+      [stalledAddress, freshAddress].forEach((bridgeAddress) => {
+        try {
+          process.kill(bridgeAddress.processId, "SIGKILL");
+        } catch {
+          return;
+        }
+      });
+      fakeIde.stop();
       await rm(configFolder, { recursive: true, force: true });
     }
   });
@@ -724,5 +812,244 @@ describe("ide-selection bridge", { concurrency: true }, () => {
         assert.deepEqual(bridge.bridgeEvents, []);
       },
     );
+  });
+});
+
+const readPluginJson = async (...pathParts) => JSON.parse(await readFile(join(PLUGIN_FOLDER, ...pathParts), "utf8"));
+
+const withPluginRoot = (commandText) => commandText.replaceAll("${PLUGIN_ROOT}", PLUGIN_FOLDER);
+
+const readPromptCommand = {
+  codex: async () => {
+    const { hooks: hooksPath } = await readPluginJson(".codex-plugin", "plugin.json");
+    const { hooks } = await readPluginJson(hooksPath);
+    return { command: withPluginRoot(hooks.UserPromptSubmit[0].hooks[0].command), commandArgs: [], isShellCommand: true };
+  },
+  antigravity: async () => {
+    const { hooks } = await readPluginJson("hooks.json");
+    const [{ command, args }] = hooks.UserPromptSubmit;
+    return { command, commandArgs: args.map(withPluginRoot), isShellCommand: false };
+  },
+};
+
+const promptInputOf = {
+  codex: ({ sessionFolder, chatId, ...promptFields }) => ({
+    session_id: chatId,
+    turn_id: "turn-1",
+    transcript_path: null,
+    cwd: sessionFolder,
+    hook_event_name: "UserPromptSubmit",
+    model: "gpt-test",
+    permission_mode: "default",
+    prompt: "explain this",
+    ...promptFields,
+  }),
+  antigravity: ({ sessionFolder, chatId }) => ({
+    hook_event_name: "UserPromptSubmit",
+    session_id: chatId,
+    cwd: sessionFolder,
+    prompt: "explain this",
+  }),
+};
+
+const sendPrompt = async (appName, configFolder, promptFields) => {
+  const { command, commandArgs, isShellCommand } = await readPromptCommand[appName]();
+  return new Promise((resolve, reject) => {
+    const hookProcess = spawn(command, commandArgs, { shell: isShellCommand, cwd: PLUGIN_FOLDER, env: isolatedEnvOf(configFolder) });
+    let hookOutput = "";
+    let hookErrors = "";
+    hookProcess.stdout.on("data", (outputChunk) => (hookOutput += outputChunk));
+    hookProcess.stderr.on("data", (errorChunk) => (hookErrors += errorChunk));
+    hookProcess.on("error", reject);
+    hookProcess.on("close", (exitCode) =>
+      exitCode === 0 && hookErrors === ""
+        ? resolve(hookOutput === "" ? null : JSON.parse(hookOutput))
+        : reject(new Error(`hook exited with ${exitCode}: ${hookErrors}`)),
+    );
+    hookProcess.stdin.end(JSON.stringify(promptInputOf[appName](promptFields)));
+  });
+};
+
+const readBridgeAddresses = async (configFolder) => {
+  const dataFolder = join(configFolder, ".agents", "data", "ide-selection");
+  const dataFileNames = await readdir(dataFolder).catch(() => []);
+  const addressFileNames = dataFileNames.filter((dataFileName) => dataFileName.endsWith(".json"));
+  return Promise.all(addressFileNames.map(async (addressFileName) => JSON.parse(await readFile(join(dataFolder, addressFileName), "utf8"))));
+};
+
+const waitForNewBridge = async (configFolder, goneAddress) => {
+  const waitDeadline = Date.now() + WAIT_LIMIT_MS;
+  for (;;) {
+    const [bridgeAddress] = await readBridgeAddresses(configFolder).catch(() => []);
+    if (bridgeAddress && bridgeAddress.processId !== goneAddress.processId) {
+      assert.equal((await askBridge(bridgeAddress, "/ping")).status, 200);
+      return;
+    }
+    if (Date.now() > waitDeadline) {
+      assert.fail("timed out waiting for a new bridge");
+    }
+    await sleep(50);
+  }
+};
+
+const withSelectingIde = async (folderName, runChecks) => {
+  const sessionFolder = sessionFolderNamed(folderName);
+  const filePath = join(sessionFolder, "src", "x.ts");
+  let sendToOpenBridge;
+  const onIdeConnected = (sendToBridge) => {
+    sendToOpenBridge = sendToBridge;
+  };
+  await withBridge({ sessionFolder, fakeIdeOptions: { onIdeConnected } }, async ({ bridge }) => {
+    const selectionEventsOf = () => bridge.bridgeEvents.filter((bridgeEvent) => bridgeEvent.kind === "selection");
+    const select = async (selectionParams = SELECTION_PARAMS) => {
+      const earlierSelectionCount = selectionEventsOf().length;
+      sendToOpenBridge({ method: "selection_changed", params: { ...selectionParams, filePath } });
+      await waitFor(() => selectionEventsOf().length > earlierSelectionCount, "the selection to reach the bridge");
+    };
+    await waitFor(() => sendToOpenBridge !== undefined, "the IDE's connection");
+    await runChecks({ bridge, configFolder: bridge.configFolder, sessionFolder, filePath, select });
+  });
+};
+
+const OPEN_FILE_PARAMS = {
+  selection: { start: { line: 7, character: 2 }, end: { line: 7, character: 2 }, isEmpty: true },
+  text: "",
+};
+
+const selectedContextOf = (filePath) =>
+  `The user selected the lines 3 to 5 from ${filePath}:\na\nb\nc\n\nThis may or may not be related to the current task.`;
+
+describe("ide-selection prompt hook", { concurrency: true }, () => {
+  test("Codex: a prompt gets the selection once, with a line that names it", async () => {
+    await withSelectingIde("codex-once", async ({ configFolder, sessionFolder, filePath, select }) => {
+      const promptFields = { sessionFolder, chatId: "chat-1" };
+      assert.equal(await sendPrompt("codex", configFolder, promptFields), null);
+      await select();
+      assert.deepEqual(await sendPrompt("codex", configFolder, promptFields), {
+        systemMessage: `⧉ Sent with your last message: 3 lines from ${join("src", "x.ts")} in FakeStorm`,
+        hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: selectedContextOf(filePath) },
+      });
+      assert.equal(await sendPrompt("codex", configFolder, promptFields), null);
+    });
+  });
+
+  test("Antigravity: each chat gets the selection once, and the same lines selected anew once more", async () => {
+    await withSelectingIde("antigravity-once", async ({ configFolder, sessionFolder, filePath, select }) => {
+      const selectedOutput = { additional_context: selectedContextOf(filePath) };
+      await select();
+      assert.deepEqual(await sendPrompt("antigravity", configFolder, { sessionFolder, chatId: "chat-1" }), selectedOutput);
+      assert.deepEqual(await sendPrompt("antigravity", configFolder, { sessionFolder, chatId: "chat-2" }), selectedOutput);
+      assert.equal(await sendPrompt("antigravity", configFolder, { sessionFolder, chatId: "chat-1" }), null);
+      await select();
+      assert.deepEqual(await sendPrompt("antigravity", configFolder, { sessionFolder, chatId: "chat-1" }), selectedOutput);
+    });
+  });
+
+  test("a cursor in a file sends the file's path, with no line about it", async () => {
+    await withSelectingIde("open-file", async ({ configFolder, sessionFolder, filePath, select }) => {
+      const openFileContext = `The user opened the file ${filePath} in the IDE. This may or may not be related to the current task.`;
+      await select(OPEN_FILE_PARAMS);
+      assert.deepEqual(await sendPrompt("codex", configFolder, { sessionFolder, chatId: "chat-1" }), {
+        hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: openFileContext },
+      });
+      assert.deepEqual(await sendPrompt("antigravity", configFolder, { sessionFolder, chatId: "chat-2" }), {
+        additional_context: openFileContext,
+      });
+    });
+  });
+
+  test("a Codex subagent's prompt leaves the selection to the person's next one", async () => {
+    await withSelectingIde("codex-subagent", async ({ configFolder, sessionFolder, select }) => {
+      await select();
+      assert.equal(await sendPrompt("codex", configFolder, { sessionFolder, chatId: "chat-1", agent_id: "agent-1" }), null);
+      assert.notEqual(await sendPrompt("codex", configFolder, { sessionFolder, chatId: "chat-1" }), null);
+    });
+  });
+
+  test("a chat in a folder the IDE doesn't have open gets nothing", async () => {
+    await withSelectingIde("own-project", async ({ configFolder, select }) => {
+      await select();
+      assert.equal(await sendPrompt("codex", configFolder, { sessionFolder: sessionFolderNamed("other-project"), chatId: "chat-1" }), null);
+    });
+  });
+
+  test("with no bridge running, a prompt passes at once and leaves a bridge that serves the next one", async () => {
+    const sessionFolder = sessionFolderNamed("cold-start");
+    const filePath = join(sessionFolder, "x.ts");
+    let sendToOpenBridge;
+    const fakeIde = await startFakeIde({ onIdeConnected: (sendToBridge) => (sendToOpenBridge = sendToBridge) });
+    const configFolder = await writeIdeLocks([ideLockFor(fakeIde, [sessionFolder])]);
+    try {
+      const promptSentAt = performance.now();
+      assert.equal(await sendPrompt("codex", configFolder, { sessionFolder, chatId: "chat-1" }), null);
+      assert.equal(performance.now() - promptSentAt < 1500, true, "the prompt waited for the bridge");
+      await waitFor(() => sendToOpenBridge !== undefined, "the bridge the prompt started");
+      sendToOpenBridge({ method: "selection_changed", params: { ...SELECTION_PARAMS, filePath } });
+      await sleep(QUIET_PERIOD_MS);
+      const promptOutput = await sendPrompt("codex", configFolder, { sessionFolder, chatId: "chat-1" });
+      assert.equal(promptOutput?.hookSpecificOutput.additionalContext, selectedContextOf(filePath));
+    } finally {
+      (await readBridgeAddresses(configFolder)).forEach(stopBridgeProcess);
+      fakeIde.stop();
+      await rm(configFolder, { recursive: true, force: true });
+    }
+  });
+
+  test("a prompt whose hook already gave up leaves the selection to the next one", async () => {
+    await withSelectingIde("late-answer", async ({ bridge, sessionFolder, select }) => {
+      const takeWithDeadline = (answerDeadline) =>
+        askBridge(bridge.bridgeAddress, bridgeSelectionPathOf({ sessionFolder, chatId: "chat-1", answerDeadline }));
+      await select();
+      assert.equal((await takeWithDeadline(Date.now() - 1)).status, 204);
+      assert.equal((await takeWithDeadline(Date.now() + 1000)).status, 200);
+    });
+  });
+
+  test("a prompt replaces a bridge that died without a trace", async () => {
+    const configFolder = await writeIdeLocks([]);
+    const goneAddress = await runBridgeStarter(configFolder);
+    try {
+      process.kill(goneAddress.processId, "SIGKILL");
+      await waitFor(() => !isProcessAlive(goneAddress.processId), "the first bridge to be gone");
+      assert.equal(await sendPrompt("antigravity", configFolder, { sessionFolder: configFolder, chatId: "chat-1" }), null);
+      await waitForNewBridge(configFolder, goneAddress);
+    } finally {
+      (await readBridgeAddresses(configFolder)).forEach(stopBridgeProcess);
+      await rm(configFolder, { recursive: true, force: true });
+    }
+  });
+
+  test("a prompt replaces a bridge whose recorded port now belongs to another server", async () => {
+    for (const { strangerStatus, strangerText } of [
+      { strangerStatus: 404, strangerText: "" },
+      { strangerStatus: 200, strangerText: "<html>" },
+    ]) {
+      const configFolder = await writeIdeLocks([]);
+      const strangerServer = createServer((_strangerRequest, response) => response.writeHead(strangerStatus).end(strangerText));
+      await new Promise((resolve) => strangerServer.listen(0, "127.0.0.1", resolve));
+      const goneAddress = await runBridgeStarter(configFolder);
+      stopBridgeProcess(goneAddress);
+      const strangerAddress = { ...goneAddress, socketPath: null, url: `http://127.0.0.1:${strangerServer.address().port}` };
+      const dataFolder = join(configFolder, ".agents", "data", "ide-selection");
+      const [addressFileName] = (await readdir(dataFolder)).filter((dataFileName) => dataFileName.endsWith(".json"));
+      await writeFile(join(dataFolder, addressFileName), JSON.stringify(strangerAddress));
+      try {
+        assert.equal(await sendPrompt("codex", configFolder, { sessionFolder: configFolder, chatId: "chat-1" }), null);
+        await waitForNewBridge(configFolder, goneAddress);
+      } finally {
+        strangerServer.close();
+        (await readBridgeAddresses(configFolder)).forEach(stopBridgeProcess);
+        await rm(configFolder, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("the manifests of the three apps carry one name, version and description", async () => {
+    const [claudeManifest, codexManifest, antigravityManifest] = await Promise.all(
+      [".claude-plugin", ".codex-plugin", ".antigravity-plugin"].map((manifestFolder) => readPluginJson(manifestFolder, "plugin.json")),
+    );
+    const { name, version, description } = claudeManifest;
+    assert.deepEqual([codexManifest.name, codexManifest.version, codexManifest.description], [name, version, description]);
+    assert.deepEqual([antigravityManifest.name, antigravityManifest.version, antigravityManifest.description], [name, version, description]);
   });
 });

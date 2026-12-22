@@ -12,9 +12,9 @@ import {
   BRIDGE_HOLD_MS,
   BRIDGE_STARTER_ENV,
   BRIDGE_TOKEN_HEADER,
-  SELECTION_CHARACTER_LIMIT,
   bridgePollPathOf,
 } from "../bridge/ide-selection-bridge-contract.mjs";
+import { ideSelectionContext, ideSelectionNote, selectionLinesOf } from "../bridge/ide-selection-text.mjs";
 import type { IdeMention, IdeSelection, IdeUpdate, PendingSelection } from "../types";
 
 type BridgeAddress = { url: string; socketPath: string | null; token: string };
@@ -33,6 +33,7 @@ const BRIDGE_RETRY_MAX_DELAY_MS = 60 * 1000;
 const ENV_TRUTHY_VALUES: ReadonlySet<string> = new Set(["1", "true", "yes", "on"]);
 const ENV_FALSY_VALUES: ReadonlySet<string> = new Set(["0", "false", "no", "off"]);
 const IDE_STATUS_TOAST_KEY = "ide-status";
+const T3_CODE_ENTRYPOINT = "t3-code";
 
 let bridgeLink: BridgeLink | null = null;
 let bridgeQueue: Promise<void> = Promise.resolve();
@@ -46,32 +47,10 @@ export const isEnvTruthy = (envValue: string | undefined) => ENV_TRUTHY_VALUES.h
 
 export const isEnvDefinedFalsy = (envValue: string | undefined) => ENV_FALSY_VALUES.has(envFlagOf(envValue));
 
-const selectionLinesOf = (selection: IdeSelection) => {
-  const selectionLineCount = selection.lineEnd - selection.lineStart + 1;
-  return `${selectionLineCount} ${selectionLineCount === 1 ? "line" : "lines"}`;
-};
-
 export const ideSelectionLabel = (selection: IdeSelection) =>
   selection.isEmpty
     ? `⧉ In ${fileNameOf(selection.filePath)}`
     : `⧉ ${selectionLinesOf(selection)} selected · ${fileNameOf(selection.filePath)}`;
-
-export const ideSelectionNote = (selection: IdeSelection, ideName: string) =>
-  `⧉ Selected ${selectionLinesOf(selection)} from ${selection.displayPath} in ${ideName}`;
-
-export const ideSelectionContext = (selection: IdeSelection | null) => {
-  if (!selection?.filePath) {
-    return null;
-  }
-  if (selection.isEmpty) {
-    return `The user opened the file ${selection.filePath} in the IDE. This may or may not be related to the current task.`;
-  }
-  const selectionText =
-    selection.text.length > SELECTION_CHARACTER_LIMIT
-      ? `${selection.text.slice(0, SELECTION_CHARACTER_LIMIT)}\n... (truncated)`
-      : selection.text;
-  return `The user selected the lines ${selection.lineStart} to ${selection.lineEnd} from ${selection.filePath}:\n${selectionText}\n\nThis may or may not be related to the current task.`;
-};
 
 export const isSameSelection = (selection: IdeSelection | null, otherSelection: IdeSelection | null) =>
   ideSelectionContext(selection) === ideSelectionContext(otherSelection);
@@ -168,10 +147,9 @@ const applyIdeUpdate = async ($: EngineInterface, followedLink: BridgeLink, ideU
 
 const startBridge = async ($: EngineInterface): Promise<BridgeAddress> => {
   const { version: engineVersion } = await $.session.version();
-  const { CLAUDE_PLUGIN_DATA = "" } = await $.process.hookEnv();
   const starterRun = await $.process.run(
     ["node", `${$.plugin.root}/bridge/ide-selection-bridge-starter.mjs`, engineVersion],
-    { env: { ...BRIDGE_STARTER_ENV, CLAUDE_PLUGIN_DATA } },
+    { env: BRIDGE_STARTER_ENV },
   );
   if (starterRun.exitCode !== 0) {
     throw new Error(starterRun.stderr);
@@ -233,9 +211,11 @@ const stopBridgeLink = () => {
 const syncBridge = async ($: EngineInterface) => {
   const sessionSurfaces = await $.session.surfaces();
   const isAutoConnectOff = isEnvDefinedFalsy(await $.env.get("CLAUDE_CODE_AUTO_CONNECT_IDE"));
+  const isAppSession =
+    sessionSurfaces.includes("desktop") || (await $.env.get("CLAUDE_CODE_ENTRYPOINT")) === T3_CODE_ENTRYPOINT;
   const isBridgeWanted =
     !isAutoConnectOff &&
-    (bridgeLink !== null || sessionSurfaces.includes("desktop")) &&
+    (bridgeLink !== null || isAppSession) &&
     !sessionSurfaces.some((surface) => NATIVE_IDE_SURFACES.has(surface));
   const sessionFolder = await $.session.root();
   if (bridgeLink && (!isBridgeWanted || bridgeLink.sessionFolder !== sessionFolder)) {

@@ -31,6 +31,8 @@ const settingsTemplates = [
 const agentsKitPath = join(homePath, '.agents', 'kit');
 const ccSwitchSkillsPath = join(homePath, '.cc-switch', 'skills');
 const agySkillsPath = join(homePath, '.gemini', 'config', 'skills');
+const agyPluginsPath = join(homePath, '.gemini', 'config', 'plugins');
+const t3AgyProfilesPath = join(homePath, '.t3', 'userdata', 'providers', 'antigravity');
 const codexConfigPath = join(process.env.CODEX_HOME ?? join(homePath, '.codex'), 'config.toml');
 const userBinPath = join(homePath, '.local', 'bin');
 const codexAppCommandPath = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
@@ -167,7 +169,11 @@ const lspServers = [
 
 const repoMarketplace = { marketplaceName: repoMarketplaceName, marketplaceSource: repoPath };
 const buildRepoPluginId = (pluginName) => `${pluginName}@${repoMarketplaceName}`;
+const buildRepoAgyPlugins = (parentPath, pluginNames) =>
+  pluginNames.map((pluginName) => ({ pluginId: pluginName, pluginSource: join(parentPath, pluginName) }));
 const repoModIds = listDirectoryNames(repoModsPath, '.claude-plugin', 'plugin.json').map(buildRepoPluginId);
+const repoCodexModIds = listDirectoryNames(repoModsPath, '.codex-plugin', 'plugin.json').map(buildRepoPluginId);
+const repoAgyModNames = listDirectoryNames(repoModsPath, '.antigravity-plugin', 'plugin.json');
 const repoHookPluginNames = listDirectoryNames(repoPluginsPath, 'hooks', 'hooks.json');
 const repoHookPluginIds = repoHookPluginNames.map(buildRepoPluginId);
 const claudeCatalog = {
@@ -185,14 +191,16 @@ const claudeCatalog = {
   ],
   retiredPluginIds: ['typescript-lsp@claude-plugins-official'],
 };
+const codexHookPluginIds = [...repoHookPluginIds, ...repoCodexModIds];
 const codexCatalog = {
   marketplaces: [repoMarketplace, { marketplaceName: 'mattpocock', marketplaceSource: 'mattpocock/skills' }],
-  pluginIds: [...repoHookPluginIds, 'mattpocock-skills@mattpocock'],
+  pluginIds: [...codexHookPluginIds, 'mattpocock-skills@mattpocock'],
   retiredPluginIds: [],
 };
 const agyCatalog = {
   plugins: [
-    ...repoHookPluginNames.map((pluginName) => ({ pluginId: pluginName, pluginSource: join(repoPluginsPath, pluginName) })),
+    ...buildRepoAgyPlugins(repoPluginsPath, repoHookPluginNames),
+    ...buildRepoAgyPlugins(repoModsPath, repoAgyModNames),
     { pluginId: 'mattpocock-skills', pluginSource: 'https://github.com/mattpocock/skills' },
   ],
   retiredPluginIds: [],
@@ -640,10 +648,18 @@ async function installClaudePlugins(claudePlugins, isInstallApproved) {
   }
 }
 
+function readCodexConfigText() {
+  return existsSync(codexConfigPath) ? readFileSync(codexConfigPath, 'utf8') : '';
+}
+
+function noteCodexHookReview(pluginId) {
+  if (!codexHookPluginIds.includes(pluginId) || readCodexConfigText().includes(`[hooks.state."${pluginId}:`)) return;
+  setupNotes.push(`codex ${pluginId}: ChatGPT uygulamasında Settings > Hooks sayfasını aç, bu pluginin hook'unu onayla`);
+}
+
 function blockCodexPluginImport(pluginId) {
   const pluginConfigHeader = `[plugins."${pluginId}"]`;
-  const codexConfigText = existsSync(codexConfigPath) ? readFileSync(codexConfigPath, 'utf8') : '';
-  if (!codexConfigText.includes(pluginConfigHeader)) appendFileSync(codexConfigPath, `\n${pluginConfigHeader}\nenabled = false\n`);
+  if (!readCodexConfigText().includes(pluginConfigHeader)) appendFileSync(codexConfigPath, `\n${pluginConfigHeader}\nenabled = false\n`);
 }
 
 function removeCodexPlugin(pluginId) {
@@ -676,7 +692,9 @@ async function installCodexPlugins(codexPlugins, isInstallApproved) {
     }
     const pluginMarketplaces = codexCatalog.marketplaces.filter(({ marketplaceName }) => pluginId.endsWith(`@${marketplaceName}`));
     if (!isInstalled) addMarketplaces('codex', pluginMarketplaces);
-    if (installPlugin(`codex ${pluginId}`, isInstalled, ['codex', 'plugin', 'add', pluginId])) copyPluginIds.forEach(removeCodexPlugin);
+    if (!installPlugin(`codex ${pluginId}`, isInstalled, ['codex', 'plugin', 'add', pluginId])) continue;
+    copyPluginIds.forEach(removeCodexPlugin);
+    noteCodexHookReview(pluginId);
   }
 }
 
@@ -692,6 +710,16 @@ async function installAgyPlugins(agyPlugins, isInstallApproved) {
   for (const { pluginId, pluginSource } of agyCatalog.plugins) {
     if (!isInstallApproved && missingPluginIds.includes(pluginId)) continue;
     installPlugin(`agy ${pluginId}`, false, ['agy', 'plugin', 'install', pluginSource]);
+  }
+  linkT3AgyPlugins();
+}
+
+function linkT3AgyPlugins() {
+  const installedPluginNames = [...repoHookPluginNames, ...repoAgyModNames].filter((pluginName) => existsSync(join(agyPluginsPath, pluginName)));
+  for (const profileName of listDirectoryNames(t3AgyProfilesPath, 'config')) {
+    for (const pluginName of installedPluginNames) {
+      createLink(join(t3AgyProfilesPath, profileName, 'config', 'plugins', pluginName), join(agyPluginsPath, pluginName));
+    }
   }
 }
 

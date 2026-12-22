@@ -1,12 +1,11 @@
 import { expect, mock, test } from "claude-code/testing";
 
+import { ideSelectionContext, ideSelectionNote } from "../bridge/ide-selection-text.mjs";
 import {
   fileNameOf,
   ideMentionFillText,
   ideMentionText,
-  ideSelectionContext,
   ideSelectionLabel,
-  ideSelectionNote,
   isEnvDefinedFalsy,
   isEnvTruthy,
   isSameSelection,
@@ -175,7 +174,6 @@ const answerBridge = (on: any, ideUpdates: (IdeUpdate | "unreachable")[]) => {
   on("session.surfaces", () => ({ value: bridge.surfaces }));
   on("session.root", () => ({ value: "/work/app" }));
   on("session.version", () => ({ value: { version: "2.1.0" } }));
-  on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_DATA: "/data/ide-selection" } }));
   on("ui.toast", (_$: any, e: any) => {
     bridge.toasts.push(e.text);
     return { value: undefined };
@@ -217,7 +215,7 @@ test("a new chat asks the bridge for its folder's IDE and shows what was selecte
   await startDesktopSession($, bridge);
 
   expect(bridge.starterRuns).toHaveLength(1);
-  expect(bridge.starterRuns[0].init.env).toEqual({ NODE_USE_SYSTEM_CA: "0", CLAUDE_PLUGIN_DATA: "/data/ide-selection" });
+  expect(bridge.starterRuns[0].init.env).toEqual({ NODE_USE_SYSTEM_CA: "0" });
   expect(bridge.pollRequests).toEqual([
     { sessionFolder: "/work/app", ideCursor: "", token: "secret", socketPath: "/data/bridge.sock" },
     { sessionFolder: "/work/app", ideCursor: "link-1:1", token: "secret", socketPath: "/data/bridge.sock" },
@@ -233,6 +231,29 @@ test("a session no desktop app shows starts no bridge", async ($, on) => {
   mock.env(on, {});
   const bridge = answerBridge(on, []);
   bridge.surfaces = ["terminal"];
+
+  await startDesktopSession($, bridge);
+
+  expect(bridge.starterRuns).toEqual([]);
+});
+
+test("a T3 Code session, which shows no surface, still hears its IDE", async ($, on) => {
+  const seededState = seedIdeState(on, null);
+  mock.env(on, { CLAUDE_CODE_ENTRYPOINT: "t3-code" });
+  const bridge = answerBridge(on, [ideUpdateOf({ selection: OFFERED_SELECTION })]);
+  bridge.surfaces = [];
+
+  await startDesktopSession($, bridge);
+
+  expect(bridge.starterRuns).toHaveLength(1);
+  expect(seededState.pendingSelection).toEqual(SELECTION);
+});
+
+test("another app's session without a surface starts no bridge", async ($, on) => {
+  seedIdeState(on, null);
+  mock.env(on, { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" });
+  const bridge = answerBridge(on, []);
+  bridge.surfaces = [];
 
   await startDesktopSession($, bridge);
 

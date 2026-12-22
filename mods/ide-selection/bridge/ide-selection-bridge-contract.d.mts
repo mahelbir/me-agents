@@ -8,3 +8,9 @@ export declare const bridgePollPathOf: (bridgePoll: {
   ideCursor: string;
   isValidCheckSkipped: boolean;
 }) => string;
+
+export declare const bridgeSelectionPathOf: (bridgeChat: {
+  sessionFolder: string;
+  chatId: string;
+  answerDeadline: number;
+}) => string;

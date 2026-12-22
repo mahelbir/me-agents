@@ -5,3 +5,6 @@ export const SELECTION_CHARACTER_LIMIT = 2000;
 
 export const bridgePollPathOf = ({ sessionFolder, ideCursor, isValidCheckSkipped }) =>
   `/ide?${new URLSearchParams({ folder: sessionFolder, cursor: ideCursor, skipValidCheck: isValidCheckSkipped ? "1" : "0" })}`;
+
+export const bridgeSelectionPathOf = ({ sessionFolder, chatId, answerDeadline }) =>
+  `/selection?${new URLSearchParams({ folder: sessionFolder, chat: chatId, deadline: answerDeadline })}`;
