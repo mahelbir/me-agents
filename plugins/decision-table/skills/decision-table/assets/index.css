@@ -37,6 +37,31 @@
   --color-tone-low: #1e7f5c;
 }
 
+@media (forced-colors: active) {
+  :root[data-theme] {
+    --color-page: Canvas;
+    --color-surface: Canvas;
+    --color-ink: CanvasText;
+    --color-ink-muted: CanvasText;
+    --color-line: CanvasText;
+    --color-pending: CanvasText;
+    --color-yes: Highlight;
+    --color-no: Highlight;
+    --color-on-decision: HighlightText;
+    --color-focus: CanvasText;
+    --color-code: Canvas;
+    --color-tone-high: CanvasText;
+    --color-tone-medium: CanvasText;
+    --color-tone-low: CanvasText;
+  }
+
+  .decision-button,
+  .save-button,
+  .strip-segment::before {
+    forced-color-adjust: none;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -441,11 +466,11 @@ code {
   color: var(--color-no);
 }
 
-.decision-button[data-decision="yes"]:hover {
+.decision-button[data-decision="yes"]:hover:enabled {
   border-color: var(--color-yes);
 }
 
-.decision-button[data-decision="no"]:hover {
+.decision-button[data-decision="no"]:hover:enabled {
   border-color: var(--color-no);
 }
 
@@ -453,8 +478,13 @@ code {
   color: var(--color-ink-muted);
 }
 
-.decision-button[data-decision="unclear"]:hover {
+.decision-button[data-decision="unclear"]:hover:enabled {
   border-color: var(--color-ink);
+}
+
+.decision-button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 [data-decision="yes"] .decision-button[data-decision="yes"] {
@@ -594,7 +624,7 @@ tr[data-decision="unclear"] > th {
   .decision-button,
   .strip-segment,
   .tool-button {
-    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease;
   }
 }
 

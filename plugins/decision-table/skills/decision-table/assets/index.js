@@ -1,10 +1,11 @@
 const decisionTable = window.decisionTable;
-const tableId = decodeURIComponent(location.pathname.split('/').at(-2) ?? 'table');
+const tableId = window.decisionTableId;
 const tableStoragePrefix = 'decision-table:';
 const tableStorageKey = `${tableStoragePrefix}${tableId}`;
 const tableStorageMaxAgeMs = 30 * 24 * 60 * 60 * 1000;
 const preferenceStorageKey = 'decision-table-preferences';
-const advanceDelayMs = 300;
+const advanceDelayMs = 600;
+const advanceLockMs = 400;
 const decisionValues = ['yes', 'no', 'pending'];
 const decisionButtonLabels = { yes: 'Yes', no: 'No', unclear: 'Unclear' };
 const toneValues = ['high', 'medium', 'low'];
@@ -45,6 +46,7 @@ let tableUpdatedAt = 0;
 let tableSavedAt = 0;
 let currentRowIndex = 0;
 let advanceTimer = 0;
+let decisionClick = { rowId: '', decision: '', time: 0 };
 
 function readStorage(storageKey) {
   try {
@@ -496,13 +498,29 @@ function moveRow(rowStep) {
   if (targetRowIndex >= 0 && targetRowIndex < rowIds.length) showRow(targetRowIndex);
 }
 
+function isRepeatClick(rowId, buttonDecision) {
+  return decisionClick.rowId === rowId
+    && decisionClick.decision === buttonDecision
+    && performance.now() - decisionClick.time < advanceDelayMs;
+}
+
+function lockCardDecisions() {
+  const decisionButtonElements = cardElement.querySelectorAll('.decision-button');
+  for (const decisionButtonElement of decisionButtonElements) decisionButtonElement.disabled = true;
+  setTimeout(() => {
+    for (const decisionButtonElement of decisionButtonElements) decisionButtonElement.disabled = false;
+  }, advanceLockMs);
+}
+
 function decideCurrentRow(buttonDecision) {
   clearTimeout(advanceTimer);
   const rowDecision = setRowDecision(rowIds[currentRowIndex], buttonDecision);
   if (rowDecision === 'pending') return;
   advanceTimer = setTimeout(() => {
     const nextPendingIndex = findNextPendingIndex();
-    if (nextPendingIndex >= 0) showRow(nextPendingIndex);
+    if (nextPendingIndex < 0) return;
+    showRow(nextPendingIndex);
+    lockCardDecisions();
   }, advanceDelayMs);
 }
 
@@ -619,13 +637,16 @@ function startTable() {
   }
 
   mainElement.addEventListener('click', (event) => {
-    const decisionButtonElement = event.target.closest('.decision-button');
+    const decisionButtonElement = event.target.closest('.decision-button:enabled');
     if (decisionButtonElement) {
       const buttonDecision = decisionButtonElement.dataset.decision;
+      const { rowId } = decisionButtonElement.closest('[data-row-id]').dataset;
+      if (isRepeatClick(rowId, buttonDecision)) return;
+      decisionClick = { rowId, decision: buttonDecision, time: performance.now() };
       if (sheetPreferences.view === 'card') {
         decideCurrentRow(buttonDecision);
       } else {
-        setRowDecision(decisionButtonElement.closest('[data-row-id]').dataset.rowId, buttonDecision);
+        setRowDecision(rowId, buttonDecision);
       }
       return;
     }

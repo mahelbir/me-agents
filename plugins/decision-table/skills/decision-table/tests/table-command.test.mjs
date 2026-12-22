@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -10,8 +10,8 @@ const scriptPath = fileURLToPath(new URL('../scripts/decision-table.mjs', import
 const testRoot = mkdtempSync(join(tmpdir(), 'decision-table-command-'));
 after(() => rmSync(testRoot, { recursive: true, force: true }));
 
-function runTableScript(commandArgs, commandPath = scriptPath) {
-  return spawnSync(process.execPath, [commandPath, ...commandArgs], { encoding: 'utf8' });
+function runTableScript(commandArgs, commandPath = scriptPath, commandEnv = process.env) {
+  return spawnSync(process.execPath, [commandPath, ...commandArgs], { encoding: 'utf8', env: commandEnv });
 }
 
 test('an unknown or incomplete command prints the usage and exits with 3', () => {
@@ -47,6 +47,21 @@ test('ask and wait reject minutes that are not a whole number', () => {
     assert.equal(commandRun.status, 3);
     assert.match(commandRun.stderr, /minutes must be a whole number/);
   }
+});
+
+test('ask without a default browser hands the page to the agent and never to the .html app', { skip: process.platform === 'win32' }, () => {
+  const commandDir = join(testRoot, 'commands');
+  mkdirSync(commandDir);
+  writeFileSync(join(commandDir, 'open'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const tableFilePath = join(testRoot, 'handover.json');
+  writeFileSync(tableFilePath, '{ "title": "Plan", "rows": [{ "id": "1" }] }');
+  const commandEnv = { ...process.env, PATH: commandDir, TMPDIR: testRoot, XDG_CACHE_HOME: testRoot };
+  const commandRun = runTableScript(['ask', tableFilePath, '0'], scriptPath, commandEnv);
+  assert.equal(commandRun.status, 1);
+  const [tableId] = readdirSync(join(testRoot, 'decision-table'));
+  const tableDir = join(testRoot, 'decision-table', tableId);
+  assert.ok(commandRun.stderr.includes(`${join(tableDir, 'index.html')} in a built-in browser`));
+  assert.ok(commandRun.stderr.includes(`wait "${tableDir}"`));
 });
 
 test('the script runs through a symlink, as an installed skill does', { skip: process.platform === 'win32' }, () => {

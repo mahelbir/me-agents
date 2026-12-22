@@ -15,6 +15,7 @@ const tablePollSeconds = 2;
 const tableMaxAgeDays = 7;
 const tableUsageText = 'usage: decision-table.mjs ask <table.json> [minutes] | wait <table-dir> [minutes] | open <table-dir>';
 const linuxBrowserCommands = ['wslview', 'sensible-browser', 'x-www-browser', 'xdg-open'];
+const windowsBrowserKey = 'HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https';
 const macBrowserScript = 'ObjC.import("AppKit"); const browserUrl = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString("https://example.com")); browserUrl.isNil() ? "" : browserUrl.path.js';
 const powerShellClipboardScript = [
   "$ErrorActionPreference = 'Stop'",
@@ -93,7 +94,10 @@ export function prepareTable(tableFilePath, tableRoot, tableTime = new Date()) {
   for (const assetName of tableAssetNames) fs.copyFileSync(path.join(tableAssetDir, assetName), path.join(tableDir, assetName));
   const tableJsonPath = path.join(tableDir, 'table.json');
   moveTableFile(tableFilePath, tableJsonPath);
-  fs.writeFileSync(path.join(tableDir, 'table.js'), `window.decisionTable = ${fs.readFileSync(tableJsonPath, 'utf8')};\n`);
+  fs.writeFileSync(path.join(tableDir, 'table.js'), [
+    `window.decisionTableId = ${JSON.stringify(path.basename(tableDir))};`,
+    `window.decisionTable = ${fs.readFileSync(tableJsonPath, 'utf8')};\n`,
+  ].join('\n'));
   return tableDir;
 }
 
@@ -116,8 +120,7 @@ async function launchBrowser(browserCommand, pagePath) {
 
 function openMacPage(pagePath) {
   const browserApp = spawnSync('osascript', ['-l', 'JavaScript', '-e', macBrowserScript], { encoding: 'utf8' }).stdout?.trim();
-  if (browserApp && spawnSync('open', ['-a', browserApp, pagePath], { stdio: 'ignore' }).status === 0) return true;
-  return spawnSync('open', [pagePath], { stdio: 'ignore' }).status === 0;
+  return Boolean(browserApp) && spawnSync('open', ['-a', browserApp, pagePath], { stdio: 'ignore' }).status === 0;
 }
 
 function readRegistryText(registryKey, registryArgs) {
@@ -125,20 +128,26 @@ function readRegistryText(registryKey, registryArgs) {
   return registryQuery.stdout?.match(/REG_(?:EXPAND_)?SZ[ \t]+(.*\S)/)?.[1] ?? null;
 }
 
+export function readBrowserCommandPath(browserCommand, env = process.env) {
+  const browserPathMatch = browserCommand.match(/^\s*"([^"]+)"/) ?? browserCommand.match(/^\s*(.+?\.exe)(?=\s|$)/i);
+  if (!browserPathMatch) return null;
+  return browserPathMatch[1]
+    .replace(/%([^%]+)%/g, (envMatch, envName) => env[envName] ?? envMatch)
+    .replace(/^.*\\AppData\\Local(?=\\)/i, (localAppDataMatch) => env.LOCALAPPDATA ?? localAppDataMatch);
+}
+
 function readWindowsBrowserPath() {
-  const browserProgId = readRegistryText('HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice', ['/v', 'ProgId']);
+  const browserProgId = readRegistryText(`${windowsBrowserKey}\\UserChoiceLatest\\ProgId`, ['/v', 'ProgId'])
+    ?? readRegistryText(`${windowsBrowserKey}\\UserChoice`, ['/v', 'ProgId']);
   if (!browserProgId) return null;
   const browserCommand = readRegistryText(`HKCR\\${browserProgId}\\shell\\open\\command`, ['/ve']) ?? '';
-  const browserPathMatch = browserCommand.match(/^\s*"([^"]+)"/) ?? browserCommand.match(/^\s*(\S+)/);
-  const browserPath = browserPathMatch?.[1].replace(/%([^%]+)%/g, (envMatch, envName) => process.env[envName] ?? envMatch);
+  const browserPath = readBrowserCommandPath(browserCommand);
   return browserPath && fs.existsSync(browserPath) ? browserPath : null;
 }
 
 async function openWindowsPage(pagePath) {
   const browserPath = readWindowsBrowserPath();
-  if (browserPath && (await launchBrowser(browserPath, pagePath))) return true;
-  const startOptions = { stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true };
-  return spawnSync('cmd.exe', ['/d', '/s', '/c', `"start "" "${pagePath}""`], startOptions).status === 0;
+  return browserPath !== null && launchBrowser(browserPath, pagePath);
 }
 
 async function openLinuxPage(pagePath) {
@@ -152,7 +161,13 @@ async function openTablePage(tableDir) {
   const pagePath = path.join(tableDir, 'index.html');
   const tablePageOpeners = { darwin: openMacPage, win32: openWindowsPage };
   const isPageOpened = await (tablePageOpeners[process.platform] ?? openLinuxPage)(pagePath);
-  if (!isPageOpened) throw new TableError(`the browser did not open; ask the user to open ${formatTablePath(pagePath)}`, 1);
+  if (isPageOpened) return;
+  throw new TableError([
+    'the default browser did not open.',
+    `Open ${formatTablePath(pagePath)} in a built-in browser of yours that the user can see, or ask the user to open it.`,
+    'If the page stays empty there, serve its folder on 127.0.0.1 and open that address.',
+    `Then run this script in the background with: wait "${formatTablePath(tableDir)}"`,
+  ].join('\n'), 1);
 }
 
 function hasCommand(commandName, env) {

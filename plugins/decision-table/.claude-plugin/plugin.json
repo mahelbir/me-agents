@@ -1,6 +1,6 @@
 {
   "name": "decision-table",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Opens a browser table where you answer each item Yes or No.",
   "author": {
     "name": "Mahmuthan Elbir",

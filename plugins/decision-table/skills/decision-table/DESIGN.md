@@ -12,7 +12,7 @@ The reader has a very short attention span (ADHD). The page must help them gathe
 - **Mouse only, no screen-reader markup.** The user works with the mouse and asked to drop keyboard shortcuts and all screen-reader markup (ARIA attributes, roles, live regions). Do not add them back. State that CSS needs lives in `data-*` attributes.
 - **CDN is allowed, but the page must still work offline.** Today only the fonts come from a CDN, with a system-font fallback.
 - **One Node script, built-ins only.** `scripts/decision-table.mjs` is the single source for Windows, macOS and Linux (the repo rule: scripts are Node ES modules). It uses Node's built-in modules and the OS's own tools, so there is nothing to install. It must keep working on macOS, Linux (X11/Wayland) and Windows, started from PowerShell or Git Bash.
-- **No local server.** The page stays a `file://` page, so a table reopened from the browser history still loads after the watcher has stopped. Downloads clutter the browser history, the user rejected that. localStorage cannot be read by the harness. The handoff is the clipboard: Save copies JSON, and the script reads it with the OS's own clipboard tool.
+- **No local server.** The page stays a `file://` page, so a table reopened from the browser history still loads after the watcher has stopped. The one exception is the agent's own server for its built-in browser (see [Contracts](#contracts-do-not-break-these)). Downloads clutter the browser history, the user rejected that. localStorage cannot be read by the harness. The handoff is the clipboard: Save copies JSON, and the script reads it with the OS's own clipboard tool.
 - **The calling agent does as little as possible.** It writes one `table.json`, runs one `ask` command, and reads the answers from that command's output. `SKILL.md` holds only that path: the format, the command and how to read the answers. Page details live in this file, which only maintainers read. The user asked for this to save tokens and to keep the agent's attention on its task.
 - **Save never locks.** The user can save any number of times. Each save is a full snapshot, and the latest save wins.
   The first save ends the background command. Only when the user reports another save does the agent run `wait <folder> 0`.
@@ -33,6 +33,7 @@ The reader has a very short attention span (ADHD). The page must help them gathe
 
 - **Dark is the default because the user asked for it. The research favours light.** Dark text on a light background gives better acuity and proofreading (Piepenbrock et al. 2014, *Ergonomics*). Light text on a dark background in a dark room had the worst legibility (Dobres et al. 2017, *Applied Ergonomics*). So the page keeps a light-theme toggle, remembered across tables. Do not remove the toggle.
 - **Colour is never the only signal** (WCAG 1.4.1). Decisions also carry an icon and a word. Tone badges also carry their text. The progress strip also differs by shape (see below).
+- **Windows contrast themes** (`forced-colors: active`) replace every author colour, so a selected button loses its fill and looks like the others. There the tokens switch to system colours, with `Highlight`/`HighlightText` as the pair for a decision. The decision buttons, the Save button and the strip bars also need `forced-color-adjust: none`: without it the browser paints a page-coloured box behind the label, which hides the word, and drops the hatching of a No bar. Give anything filled that you add the same treatment.
 - Claims about "calming colours" have no solid evidence. Do not choose colours on that basis.
 
 ## Type
@@ -49,7 +50,8 @@ The reader has a very short attention span (ADHD). The page must help them gathe
 - **Fixed buttons.** Yes, No, Unclear and Next are the same in every table, and callers cannot rename them. Yes always does what the row proposes, so its meaning never changes between tables or rows. A recommendation badge, such as a reviewer's "not needed", is advice and never flips what Yes does. The user decided this to protect focus: there is one rule to remember, and the answer is written on the button. Callers phrase each row so that Yes accepts it. A question row follows the grill-me format: one yes/no question worded so Yes accepts the suggestion, and a last line that names the suggested button in bold ("Önerim: **Yes**"). The user tried three other shapes and rejected all: a bare question hid which answer was suggested, a separate answer column made it unclear what Yes and No did, and a bold phrase inside the question did not read as a suggestion.
 - **The note comes before the buttons** because a choice auto-advances. Typing a note and then deciding is the natural order.
 - **Unclear** keeps the row `pending` and sets `isUnclear`. The agent rewrites the row with the missing context first (the user's `wait-what` habit) and asks again in a new table, not in the chat, so attention stays in one place. Unclear rows show a dashed edge and a question-mark icon.
-- **Auto-advance:** 300 ms after Yes, No or Unclear, the card moves to the next open row. The delay lets the reader see the pressed state.
+- **Auto-advance:** 600 ms after Yes, No or Unclear, the card moves to the next open row. The colour fade takes the first 150 ms, so the full colour stays for about 450 ms. At 300 ms the reader could miss it, doubt the click and click again.
+- **A second click never changes an answer by accident.** Within those 600 ms a repeat click on the same button is ignored, in the card and in the full table, because it would undo the answer. A click on another button still corrects it. After an auto-advance the new card's decision buttons stay disabled and dimmed for 400 ms, because a late second click would answer a row nobody has read yet. The dimming shows why a click there does nothing. A row the user opens with Next, Previous or the strip has no lock.
 - **Follow-up decisions go to a new table** with only the open rows. Decided rows are never shown again (the user asked for this). Three or fewer questions go to the chat instead (the user set this limit). AnyCap's human-interaction skill gives the same advice: a table for a few yes/no questions is more weight than help.
 - **No pre-set decisions.** Every row starts open. Pre-selected approval trains people to approve without reading (rubber-stamping). This is named as a dark pattern in human-in-the-loop design guidance.
 - **Note on all rows.** One field below the rows takes a note about the whole table. Matt Pocock's to-questionnaire skill closes every questionnaire with the same catch-all ("Anything else?"), because the most useful answer is often one nobody asked for. Its label shares the word "Note" with "Note on this row", so the two read as one pair: one for a row, one for the table (the user's request).
@@ -62,7 +64,7 @@ The reader has a very short attention span (ADHD). The page must help them gathe
 
 ## Interaction
 
-- **Motion:** only 150 ms colour transitions, and none under `prefers-reduced-motion` (WCAG 2.3.3). No slides, bounces or moving toasts.
+- **Motion:** only 150 ms colour and opacity transitions, and none under `prefers-reduced-motion` (WCAG 2.3.3). No slides, bounces or moving toasts.
 - **Icons:** three inline SVG paths (check, cross, question mark). They look the same in every font and need no library.
 - **Labels:** the page's own labels are English and fixed. There is no translation layer: the user chose a small page over translated labels. All content comes from the caller in the user's language, and `language` sets `lang` so spell checking in the notes uses the right language.
 
@@ -76,9 +78,9 @@ The reader has a very short attention span (ADHD). The page must help them gathe
 
 ## Contracts: do not break these
 
-- `tableId` is the table folder's name. The page reads it from its own URL, and the watcher reads it from the folder argument.
+- `tableId` is the table folder's name. The page reads it from `table.js`, and the watcher reads it from the folder argument. The page's own URL is no source for it: an agent may serve the folder as the root of a local address, and a save with a wrong `tableId` is ignored without a word.
 - Save writes `JSON.stringify(decisionSave, null, 2)`. The script parses the clipboard as JSON and reads `tableId` and `savedAt` from it. Rename either field in the page and the script together.
-- The agent writes `table.json`. `ask` moves it into the table folder and wraps it into `table.js` as `window.decisionTable = …;`. The page loads `table.js` as a classic script, because `fetch` and module scripts do not work from `file://`.
+- The agent writes `table.json`. `ask` moves it into the table folder and wraps it into `table.js` as `window.decisionTable = …;`, next to `window.decisionTableId`. The page loads `table.js` as a classic script, because `fetch` and module scripts do not work from `file://`.
 - The decision values are `yes`, `no` and `pending`, the same words as the buttons, in the page, the CSS and `decisions.json` alike.
 - The shape of `decisions.json`, the saved JSON that `ask` and `wait` print after their `decision-table: saved` line, and the exit codes (0 saved, 1 cannot watch or cannot open, 2 timeout, 3 wrong command or argument) are the public interface. `SKILL.md` documents them.
 - `open <table-dir>` opens an existing table's page again and does not wait. `SKILL.md` leaves it out, because the user reopens a closed table from the browser history.
@@ -92,8 +94,12 @@ The reader has a very short attention span (ADHD). The page must help them gathe
   - The browser starts detached. On Linux this matches `setsid`. On Windows, Node ends its non-detached child processes when it exits, so a browser started by `ask <file> 0` would close with it.
   - `open` starts the default web browser, which is the `https` handler, and never the `.html` file association. That association can be a text editor (on macOS it opened in CotEditor):
     - macOS asks NSWorkspace through `osascript -l JavaScript`.
-    - Windows reads the `https` UserChoice ProgId from the registry with `reg query`, then falls back to `start`.
-    - Linux tries `wslview`, `sensible-browser`, `x-www-browser`, then `xdg-open`.
+    - Windows reads the `https` ProgId from the registry with `reg query`, then the browser's path from that ProgId's open command:
+      - `UserChoiceLatest` comes before `UserChoice`. Newer Windows 11 builds follow the first and can leave an old browser in the second. PowerToys reads them in the same order.
+      - A Microsoft Store browser such as Firefox has its path in `WindowsApps` without quotes, although the path has spaces (Mozilla bug 1789491). So an unquoted path runs to the end of `.exe`, never to the first space.
+      - `reg.exe` garbles letters such as `ç` or `ğ` in a user folder. A path under `AppData\Local` takes that part from `%LOCALAPPDATA%`.
+    - Linux tries `wslview`, `sensible-browser`, `x-www-browser`, then `xdg-open`. `xdg-open` does follow the `.html` association, and it stays because some distributions have none of the other three.
+  - When the default browser does not open, the agent's built-in browser is the fallback (the user's choice), and the user opening the page by hand comes after it. `ask` exits with 1, because the exit is what wakes an agent that runs it in the background. The error message carries the whole procedure, so `SKILL.md` stays short for the runs that never need it. Claude's built-in browser shows a `file://` page without its scripts, so the table stays empty there; over `http://127.0.0.1` it works, Save and closing the tab included.
   - The script runs only when Node starts it directly, so the tests can import its functions. The check compares real paths, because the installed skill is reached through a symlink.
 
 ## Before you finish a change
@@ -106,6 +112,6 @@ Run `node --test` on `tests/`, then run the loop end to end:
 4. Reopen the tab from history, change a note and save again. Confirm that the agent leaves the clipboard alone until you report the new save.
    Then check that `wait <folder> 0` updates `decisions.json` with the latest save and preserves Turkish letters.
    Repeat the check without another save and confirm it exits with code 2.
-5. Check both themes, the card and table views, and a narrow window.
+5. Check both themes, a contrast theme (emulate `forced-colors: active`), the card and table views, and a narrow window.
 
 Restore the user's clipboard afterwards.

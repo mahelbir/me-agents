@@ -32,7 +32,7 @@ A page in the user's browser shows your rows one at a time, each with an optiona
 3. **Collect the first save.** Read the command's output and exit code.
    - `0` means the command received the answers and exited. Leave it stopped, even if some rows are pending or the calling task continues.
      Read the JSON after `decision-table: saved` as in [Reading the answers](#reading-the-answers).
-   - `1` means the page did not open or no clipboard reader exists. Pass the message on to the user.
+   - `1` means the default browser did not open or no clipboard reader exists. Do what the message says. If it has you run `wait`, collect the save from that command the same way.
    - `2` means the command exited without a save. When the user says they saved, use the check below.
    - `3` means the command, file or argument was wrong. Fix it and run it again.
 

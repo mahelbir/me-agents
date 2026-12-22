@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { after, test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { createTableId, prepareTable, removeOldTables, resolveTableRoot } from '../scripts/decision-table.mjs';
 
 const testRoot = mkdtempSync(join(tmpdir(), 'decision-table-folder-'));
@@ -69,5 +70,14 @@ test('prepareTable moves table.json into a new table folder beside the page file
   assert.equal(existsSync(tableFilePath), false);
   assert.deepEqual(readdirSync(tableDir).sort(), ['index.css', 'index.html', 'index.js', 'table.js', 'table.json']);
   assert.equal(readFileSync(join(tableDir, 'table.json'), 'utf8'), tableJson);
-  assert.equal(readFileSync(join(tableDir, 'table.js'), 'utf8'), `window.decisionTable = ${tableJson};\n`);
+});
+
+test('prepareTable hands the page its table and its folder name, whatever address serves it', () => {
+  const tableFilePath = join(testRoot, 'served.json');
+  writeFileSync(tableFilePath, '{ "title": "Sunucu bakımı: ığüşöç İĞÜŞÖÇ", "rows": [] }\n');
+  const tableDir = prepareTable(tableFilePath, join(testRoot, 'served'));
+  const pageWindow = {};
+  runInNewContext(readFileSync(join(tableDir, 'table.js'), 'utf8'), { window: pageWindow });
+  assert.equal(pageWindow.decisionTableId, basename(tableDir));
+  assert.equal(pageWindow.decisionTable.title, 'Sunucu bakımı: ığüşöç İĞÜŞÖÇ');
 });

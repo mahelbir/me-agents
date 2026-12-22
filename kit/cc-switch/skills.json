@@ -6,7 +6,7 @@
   {"name":"claude-audit-20","repoUrl":"https://github.com/kasparovabi/claude-audit-20","apps":["agy","claude","codex","opencode"]},
   {"name":"code-me","repoUrl":"https://github.com/mahelbir/me-agents","apps":["agy","claude","codex","opencode"]},
   {"name":"decision-table","repoUrl":"https://github.com/mahelbir/me-agents","apps":["agy","claude","codex","opencode"]},
-  {"name":"deep-research","repoUrl":"https://github.com/199-biotechnologies/claude-deep-research-skill","apps":["agy","claude","codex","opencode"]},
+  {"name":"deep-research","repoUrl":"https://github.com/199-biotechnologies/claude-deep-research-skill","apps":["opencode"]},
   {"name":"dependency-updater","repoUrl":"https://github.com/softaworks/agent-toolkit","apps":["agy","claude","codex","opencode"]},
   {"name":"find-skills","repoUrl":"https://github.com/vercel-labs/skills","apps":["agy","claude","codex","opencode"]},
   {"name":"google-styleguides-skills","repoUrl":"https://github.com/testdino-hq/google-styleguides-skills","apps":["agy","claude","codex","opencode"]},
