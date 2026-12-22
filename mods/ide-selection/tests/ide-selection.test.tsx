@@ -10,11 +10,12 @@ import {
   isEnvDefinedFalsy,
   isEnvTruthy,
   isSameSelection,
-  parseBridgeEvent,
 } from "../hooks/ide-selection";
-import type { IdeConnection, IdeSelection } from "../types";
+import type { IdeUpdate, PendingSelection } from "../types";
 
-const SELECTION: IdeSelection = {
+const SELECTION: PendingSelection = {
+  selectionId: "link-1:1",
+  ideName: "WebStorm",
   filePath: "/work/app/src/server.ts",
   displayPath: "src/server.ts",
   text: "const port = 3000;\napp.listen(port);",
@@ -23,46 +24,43 @@ const SELECTION: IdeSelection = {
   isEmpty: false,
 };
 
-const OPEN_FILE: IdeSelection = { ...SELECTION, text: "", isEmpty: true };
-
-const CONNECTION: IdeConnection = { ideName: "WebStorm", bridgeId: "bridge-1", pendingSelection: SELECTION };
-
-const connectionWith = (pendingSelection: IdeSelection | null): IdeConnection => ({ ...CONNECTION, pendingSelection });
+const OPEN_FILE: PendingSelection = { ...SELECTION, text: "", isEmpty: true };
 
 type SeededIdeState = {
-  connection: IdeConnection | null;
-  hasSelectionNotes: boolean;
-  instructionPaths: string[];
+  pendingSelection: PendingSelection | null;
+  usedSelectionId: string | null;
   selectionNotes: Record<string, string>;
-  selectionNoteReads: number;
+  lastingKeys: string[];
+  isTranscriptFull: boolean;
 };
 
-const seedIdeState = (on: any, connection: IdeConnection | null) => {
+const seedIdeState = (on: any, pendingSelection: PendingSelection | null) => {
   const seededState: SeededIdeState = {
-    connection,
-    hasSelectionNotes: false,
-    instructionPaths: [],
+    pendingSelection,
+    usedSelectionId: null,
     selectionNotes: {},
-    selectionNoteReads: 0,
+    lastingKeys: [],
+    isTranscriptFull: false,
   };
   let stateVersion = 1;
   const isNoteMember = (e: any) => e.key === "selectionNote";
-  on("state.get", (_$: any, e: any) => {
-    if (isNoteMember(e)) {
-      seededState.selectionNoteReads += 1;
-    }
-    return {
-      value: {
-        value: isNoteMember(e) ? seededState.selectionNotes[e.id] : seededState[e.key as keyof SeededIdeState],
-        version: stateVersion,
-      },
-    };
-  });
+  on("state.get", (_$: any, e: any) => ({
+    value: {
+      value: isNoteMember(e) ? seededState.selectionNotes[e.id] : seededState[e.key as keyof SeededIdeState],
+      version: stateVersion,
+    },
+  }));
   on("state.set", (_$: any, e: any) => {
+    if (e.lasts === "transcript" && seededState.isTranscriptFull) {
+      return { deny: "a plugin keeps at most 256 values in the transcript" };
+    }
     if (isNoteMember(e)) {
       seededState.selectionNotes[e.id] = e.value;
     } else {
       seededState[e.key as keyof SeededIdeState] = e.value as never;
+    }
+    if (e.lasts === "transcript") {
+      seededState.lastingKeys.push(e.key);
     }
     stateVersion += 1;
     return { value: { isSet: true, version: stateVersion } };
@@ -153,15 +151,177 @@ test("ideMentionFillText: a space before the mention when the character before t
   expect(ideMentionFillText(mention, { text: "", cursor: 0 })).toBe("@src/server.ts#L7 ");
 });
 
-test("parseBridgeEvent: known events pass, anything else is dropped", () => {
-  expect(parseBridgeEvent('{"kind":"disconnected"}')).toEqual({ kind: "disconnected" });
-  expect(parseBridgeEvent('{"kind":"mention","filePath":"a.ts","lineStart":1,"lineEnd":2}')?.kind).toBe("mention");
-  expect(parseBridgeEvent('{"kind":"other"}')).toBeNull();
-  expect(parseBridgeEvent("not json")).toBeNull();
+const { ideName: _selectionIdeName, ...OFFERED_SELECTION } = SELECTION;
+
+const ideUpdateOf = (ideUpdate: Partial<IdeUpdate>): IdeUpdate => ({
+  ideCursor: "link-1:1",
+  ideName: "WebStorm",
+  mentions: [],
+  ...ideUpdate,
+});
+
+const answerBridge = (on: any, ideUpdates: (IdeUpdate | "unreachable")[]) => {
+  const bridge = {
+    clock: mock.clock(on),
+    surfaces: ["desktop"] as string[],
+    starterRuns: [] as any[],
+    pollRequests: [] as { sessionFolder: string | null; ideCursor: string | null; token: string; socketPath: string }[],
+    toasts: [] as (string | undefined)[],
+  };
+  on("session.start", (_$: any, e: any) => ({ cwd: e.cwd }));
+  on("session.attach", (_$: any, e: any) => ({ clientId: e.clientId }));
+  on("session.detach", (_$: any, e: any) => ({ clientId: e.clientId }));
+  on("classic.SessionStart", () => ({}));
+  on("session.surfaces", () => ({ value: bridge.surfaces }));
+  on("session.root", () => ({ value: "/work/app" }));
+  on("session.version", () => ({ value: { version: "2.1.0" } }));
+  on("process.hookEnv", () => ({ value: { CLAUDE_PLUGIN_DATA: "/data/ide-selection" } }));
+  on("ui.toast", (_$: any, e: any) => {
+    bridge.toasts.push(e.text);
+    return { value: undefined };
+  });
+  on("process.run", (_$: any, e: any) => {
+    bridge.starterRuns.push(e);
+    const bridgeAddress = { processId: 7, url: "http://ide-selection", socketPath: "/data/bridge.sock", token: "secret" };
+    return { value: { exitCode: 0, stdout: JSON.stringify(bridgeAddress), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
+  });
+  on("http.fetch", (_$: any, e: any) => {
+    const pollUrl = new URL(e.url);
+    bridge.pollRequests.push({
+      sessionFolder: pollUrl.searchParams.get("folder"),
+      ideCursor: pollUrl.searchParams.get("cursor"),
+      token: e.init.headers["x-ide-selection-token"],
+      socketPath: e.init.socketPath,
+    });
+    const ideUpdate = ideUpdates.shift();
+    if (ideUpdate === "unreachable") {
+      return { deny: "the bridge is gone" };
+    }
+    return ideUpdate
+      ? { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(ideUpdate) } }
+      : new Promise(() => {});
+  });
+  return bridge;
+};
+
+const startDesktopSession = async ($: any, bridge: ReturnType<typeof answerBridge>) => {
+  await $.session.start({ cwd: "/work/app", surface: "desktop", isInteractive: true });
+  await bridge.clock.settle();
+};
+
+test("a new chat asks the bridge for its folder's IDE and shows what was selected before it", async ($, on) => {
+  const seededState = seedIdeState(on, null);
+  mock.env(on, {});
+  const bridge = answerBridge(on, [ideUpdateOf({ selection: OFFERED_SELECTION })]);
+
+  await startDesktopSession($, bridge);
+
+  expect(bridge.starterRuns).toHaveLength(1);
+  expect(bridge.starterRuns[0].init.env).toEqual({ NODE_USE_SYSTEM_CA: "0", CLAUDE_PLUGIN_DATA: "/data/ide-selection" });
+  expect(bridge.pollRequests).toEqual([
+    { sessionFolder: "/work/app", ideCursor: "", token: "secret", socketPath: "/data/bridge.sock" },
+    { sessionFolder: "/work/app", ideCursor: "link-1:1", token: "secret", socketPath: "/data/bridge.sock" },
+  ]);
+  expect(seededState.pendingSelection).toEqual(SELECTION);
+  const band = await mountBand($, "desktop");
+  expect(await bandTextOf(band)).toBe("⧉ 2 lines selected · server.ts");
+  await band.unmount();
+});
+
+test("a session no desktop app shows starts no bridge", async ($, on) => {
+  seedIdeState(on, null);
+  mock.env(on, {});
+  const bridge = answerBridge(on, []);
+  bridge.surfaces = ["terminal"];
+
+  await startDesktopSession($, bridge);
+
+  expect(bridge.starterRuns).toEqual([]);
+});
+
+test("a selection this chat already used is not offered again, also after its process restarts", async ($, on) => {
+  const seededState = seedIdeState(on, null);
+  seededState.usedSelectionId = "link-1:1";
+  mock.env(on, {});
+  const bridge = answerBridge(on, [ideUpdateOf({ selection: OFFERED_SELECTION })]);
+
+  await startDesktopSession($, bridge);
+
+  expect(seededState.pendingSelection).toBeNull();
+});
+
+test("the same lines selected anew are offered again", async ($, on) => {
+  const seededState = seedIdeState(on, null);
+  seededState.usedSelectionId = "link-1:1";
+  mock.env(on, {});
+  const bridge = answerBridge(on, [
+    ideUpdateOf({ selection: OFFERED_SELECTION }),
+    ideUpdateOf({ ideCursor: "link-1:2", selection: { ...OFFERED_SELECTION, selectionId: "link-1:2" } }),
+  ]);
+
+  await startDesktopSession($, bridge);
+
+  expect(seededState.pendingSelection).toEqual({ ...SELECTION, selectionId: "link-1:2" });
+});
+
+test("while the desktop app shows another chat, this one keeps hearing its IDE", async ($, on) => {
+  const seededState = seedIdeState(on, null);
+  mock.env(on, {});
+  const bridge = answerBridge(on, [ideUpdateOf({ selection: null })]);
+  await startDesktopSession($, bridge);
+  bridge.surfaces = [];
+  await $.session.detach({ surface: "desktop", clientId: "window", reason: "detach" } as any);
+  await bridge.clock.advance(60 * 60 * 1000);
+  bridge.surfaces = ["desktop"];
+  await $.session.attach({ surface: "desktop", clientId: "window" } as any);
+  await bridge.clock.settle();
+
+  expect(bridge.starterRuns).toHaveLength(1);
+  expect(bridge.pollRequests).toHaveLength(2);
+  expect(seededState.pendingSelection).toBeNull();
+});
+
+test("after a /clear, the chat asks the bridge from the start again", async ($, on) => {
+  seedIdeState(on, null);
+  mock.env(on, {});
+  const bridge = answerBridge(on, [ideUpdateOf({ selection: null })]);
+  await startDesktopSession($, bridge);
+
+  await $.classic.SessionStart({ source: "clear" } as any);
+  await bridge.clock.settle();
+
+  expect(bridge.pollRequests.map((pollRequest) => pollRequest.ideCursor)).toEqual(["", "link-1:1", ""]);
+});
+
+test("when the IDE closes, the selection goes and a line says so", async ($, on) => {
+  const seededState = seedIdeState(on, null);
+  mock.env(on, {});
+  const bridge = answerBridge(on, [
+    ideUpdateOf({ selection: OFFERED_SELECTION }),
+    ideUpdateOf({ ideCursor: "none:0", ideName: null, selection: null }),
+  ]);
+
+  await startDesktopSession($, bridge);
+
+  expect(seededState.pendingSelection).toBeNull();
+  expect(bridge.toasts.at(-1)).toBe("WebStorm disconnected");
+});
+
+test("a bridge that goes away is started again, and the selection stays", async ($, on) => {
+  const seededState = seedIdeState(on, null);
+  mock.env(on, {});
+  const bridge = answerBridge(on, [ideUpdateOf({ selection: OFFERED_SELECTION }), "unreachable"]);
+  await startDesktopSession($, bridge);
+  expect(bridge.starterRuns).toHaveLength(1);
+
+  await bridge.clock.advance(1000);
+
+  expect(bridge.starterRuns).toHaveLength(2);
+  expect(seededState.pendingSelection).toEqual(SELECTION);
 });
 
 test("the band names the pending selection in the desktop app and stays out of the terminal", async ($, on) => {
-  seedIdeState(on, CONNECTION);
+  seedIdeState(on, SELECTION);
 
   const desktopBand = await mountBand($, "desktop");
   expect(await bandTextOf(desktopBand)).toBe("⧉ 2 lines selected · server.ts");
@@ -172,27 +332,23 @@ test("the band names the pending selection in the desktop app and stays out of t
   await terminalBand.unmount();
 });
 
-test("the band stays empty with nothing pending or without a connection, as the CLI's prompt does", async ($, on) => {
-  const seededState = seedIdeState(on, connectionWith(null));
+test("the band stays empty with nothing pending, as the CLI's prompt does", async ($, on) => {
+  seedIdeState(on, null);
 
-  const connectedBand = await mountBand($, "desktop");
-  expect(await bandTextOf(connectedBand)).toBeUndefined();
-  await connectedBand.unmount();
-
-  seededState.connection = null;
-  const closedBand = await mountBand($, "desktop");
-  expect(await bandTextOf(closedBand)).toBeUndefined();
-  await closedBand.unmount();
+  const emptyBand = await mountBand($, "desktop");
+  expect(await bandTextOf(emptyBand)).toBeUndefined();
+  await emptyBand.unmount();
 });
 
 test("the band's × drops the pending selection", async ($, on) => {
-  const seededState = seedIdeState(on, CONNECTION);
+  const seededState = seedIdeState(on, SELECTION);
 
   const band = await mountBand($, "desktop");
   await band.press({ key: "dismiss-selection" });
   await band.unmount();
 
-  expect(seededState.connection).toEqual(connectionWith(null));
+  expect(seededState.pendingSelection).toBeNull();
+  expect(seededState.usedSelectionId).toBe("link-1:1");
   const dismissedBand = await mountBand($, "desktop");
   expect(await bandTextOf(dismissedBand)).toBeUndefined();
   await dismissedBand.unmount();
@@ -209,10 +365,10 @@ const captureSubmittedPrompts = (on: any, envValues: Record<string, string> = {}
   return { submittedPrompts };
 };
 
-const appendPromptRow = ($: any, text: string, rowId: string) =>
+const appendPromptRow = ($: any, text: string | string[], rowId: string, door: "prompt" | "command" = "prompt") =>
   $.session.append({
-    message: { type: "user", role: "user", content: [{ type: "text", text }] },
-    door: "prompt",
+    message: { type: "user", role: "user", content: [text].flat().map((blockText) => ({ type: "text", text: blockText })) },
+    door,
     origin: COMPOSER_ORIGIN,
     uuid: rowId,
   });
@@ -223,7 +379,7 @@ const submitTypedPrompt = async ($: any, text: string, rowId: string) => {
 };
 
 test("the note goes under the row of the prompt that took the selection, not an earlier queued one", async ($, on) => {
-  const seededState = seedIdeState(on, CONNECTION);
+  const seededState = seedIdeState(on, SELECTION);
   captureSubmittedPrompts(on);
 
   await $.prompt.submit({ text: "with the selection", wait: false, origin: COMPOSER_ORIGIN });
@@ -231,6 +387,46 @@ test("the note goes under the row of the prompt that took the selection, not an 
   await appendPromptRow($, "with the selection", "row-noted");
 
   expect(seededState.selectionNotes).toEqual({ "row-noted": "⧉ Selected 2 lines from src/server.ts in WebStorm" });
+  expect(seededState.lastingKeys).toContain("selectionNote");
+});
+
+test("once the transcript keeps no more values, a selection still goes once and gets its note", async ($, on) => {
+  const seededState = seedIdeState(on, SELECTION);
+  seededState.isTranscriptFull = true;
+  const { submittedPrompts } = captureSubmittedPrompts(on);
+
+  await submitTypedPrompt($, "hello", "row-1");
+  await submitTypedPrompt($, "and again", "row-2");
+
+  expect(submittedPrompts.map((prompt) => prompt.context ?? [])).toEqual([[ideSelectionContext(SELECTION)], []]);
+  expect(seededState.selectionNotes).toEqual({ "row-1": "⧉ Selected 2 lines from src/server.ts in WebStorm" });
+});
+
+test("a skill or prompt command gets the note under its own row", async ($, on) => {
+  const seededState = seedIdeState(on, SELECTION);
+  captureSubmittedPrompts(on);
+  const commandRowText =
+    "<command-message>echo</command-message>\n<command-name>/echo</command-name>\n<command-args>there</command-args>";
+
+  await $.prompt.submit({
+    text: "/echo there",
+    wait: false,
+    origin: COMPOSER_ORIGIN,
+    command: { name: "echo", args: "there" },
+  });
+  await appendPromptRow($, commandRowText, "row-command", "command");
+
+  expect(seededState.selectionNotes).toEqual({ "row-command": "⧉ Selected 2 lines from src/server.ts in WebStorm" });
+});
+
+test("a prompt of several text blocks gets the note", async ($, on) => {
+  const seededState = seedIdeState(on, SELECTION);
+  captureSubmittedPrompts(on);
+
+  await $.prompt.submit({ text: "part one\npart two", wait: false, origin: COMPOSER_ORIGIN });
+  await appendPromptRow($, ["part one", "part two"], "row-blocks");
+
+  expect(seededState.selectionNotes).toEqual({ "row-blocks": "⧉ Selected 2 lines from src/server.ts in WebStorm" });
 });
 
 const mountUserMessage = ($: any, surface: "desktop" | "terminal", requestId: string) =>
@@ -247,7 +443,7 @@ const selectionNoteOf = async (userMessage: any) => (await userMessage.find({ ty
 const COMPOSER_ORIGIN = { kind: "composer" } as const;
 
 test("the next prompt the person types gets the selection once, its text unchanged", async ($, on) => {
-  const seededState = seedIdeState(on, CONNECTION);
+  const seededState = seedIdeState(on, SELECTION);
   const { submittedPrompts } = captureSubmittedPrompts(on);
 
   await submitTypedPrompt($, "hello", "row-1");
@@ -256,11 +452,11 @@ test("the next prompt the person types gets the selection once, its text unchang
   expect(submittedPrompts.map((prompt) => prompt.text)).toEqual(["hello", "and again"]);
   expect(submittedPrompts.map((prompt) => prompt.context ?? [])).toEqual([[ideSelectionContext(SELECTION)], []]);
   expect(seededState.selectionNotes).toEqual({ "row-1": "⧉ Selected 2 lines from src/server.ts in WebStorm" });
-  expect(seededState.connection?.pendingSelection).toBeNull();
+  expect(seededState.pendingSelection).toBeNull();
 });
 
 test("the desktop draws the note under the message that took the selection, and only there", async ($, on) => {
-  seedIdeState(on, CONNECTION);
+  seedIdeState(on, SELECTION);
   captureSubmittedPrompts(on);
 
   await submitTypedPrompt($, "hello", "row-1");
@@ -279,25 +475,8 @@ test("the desktop draws the note under the message that took the selection, and 
   await terminalMessage.unmount();
 });
 
-test("the desktop reads no note for a message until a prompt of the session took a selection", async ($, on) => {
-  const seededState = seedIdeState(on, CONNECTION);
-  captureSubmittedPrompts(on);
-  on("session.start", (_$: any, e: any) => ({ cwd: e.cwd }));
-
-  await $.session.start({ cwd: "/work/app", surface: "desktop", isInteractive: true });
-  const quietMessage = await mountUserMessage($, "desktop", "row-0");
-  await quietMessage.unmount();
-  expect(seededState.selectionNoteReads).toBe(0);
-
-  await submitTypedPrompt($, "hello", "row-1");
-  const notedMessage = await mountUserMessage($, "desktop", "row-1");
-  expect(await selectionNoteOf(notedMessage)).toBe("⎿ ⧉ Selected 2 lines from src/server.ts in WebStorm");
-  await notedMessage.unmount();
-  expect(seededState.hasSelectionNotes).toBe(true);
-});
-
 test("an open file goes once too, with no line under the prompt", async ($, on) => {
-  const seededState = seedIdeState(on, connectionWith(OPEN_FILE));
+  const seededState = seedIdeState(on, OPEN_FILE);
   const { submittedPrompts } = captureSubmittedPrompts(on);
 
   await submitTypedPrompt($, "hello", "row-1");
@@ -307,119 +486,24 @@ test("an open file goes once too, with no line under the prompt", async ($, on) 
 });
 
 test("with attachments turned off, a prompt gets no selection and uses it up, as in the CLI", async ($, on) => {
-  const seededState = seedIdeState(on, CONNECTION);
+  const seededState = seedIdeState(on, SELECTION);
   const envValues: Record<string, string> = { CLAUDE_CODE_DISABLE_ATTACHMENTS: "1" };
   const { submittedPrompts } = captureSubmittedPrompts(on, envValues);
 
   await submitTypedPrompt($, "hello", "row-1");
-  expect(seededState.connection?.pendingSelection).toBeNull();
-  seededState.connection = CONNECTION;
+  expect(seededState.pendingSelection).toBeNull();
+  seededState.pendingSelection = SELECTION;
   delete envValues.CLAUDE_CODE_DISABLE_ATTACHMENTS;
   envValues.CLAUDE_CODE_SIMPLE = "true";
   await submitTypedPrompt($, "again", "row-2");
 
   expect(submittedPrompts.map((prompt) => prompt.context ?? [])).toEqual([[], []]);
   expect(seededState.selectionNotes).toEqual({});
-  expect(seededState.connection?.pendingSelection).toBeNull();
-});
-
-const answerNestedInstructions = (on: any) => {
-  const ancestorRequests: any[] = [];
-  on("session.root", () => ({ value: "/work/app" }));
-  on("fs.ancestors", (_$: any, e: any) => {
-    ancestorRequests.push(e);
-    return {
-      value: [
-        {
-          dir: "/work/app/src",
-          name: "CLAUDE.md",
-          content: "Use tabs.\nShared rules.",
-          parts: [
-            { path: "/work/app/src/CLAUDE.md", content: "Use tabs." },
-            { path: "/work/app/shared.md", content: "Shared rules." },
-          ],
-        },
-      ],
-    };
-  });
-  return ancestorRequests;
-};
-
-test("an open file brings the CLAUDE.md files between the session and the file, each once", async ($, on) => {
-  const seededState = seedIdeState(on, connectionWith(OPEN_FILE));
-  const { submittedPrompts } = captureSubmittedPrompts(on);
-  const ancestorRequests = answerNestedInstructions(on);
-
-  await submitTypedPrompt($, "hello", "row-1");
-  seededState.connection = connectionWith(OPEN_FILE);
-  await submitTypedPrompt($, "again", "row-2");
-
-  expect(ancestorRequests[0]).toEqual({
-    names: ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"],
-    of: OPEN_FILE.filePath,
-    below: "/work/app",
-  });
-  expect(submittedPrompts.map((prompt) => prompt.context)).toEqual([
-    [
-      ideSelectionContext(OPEN_FILE),
-      "Contents of /work/app/src/CLAUDE.md:\n\nUse tabs.",
-      "Contents of /work/app/shared.md:\n\nShared rules.",
-    ],
-    [ideSelectionContext(OPEN_FILE)],
-  ]);
-  expect(seededState.instructionPaths).toEqual(["/work/app/src/CLAUDE.md", "/work/app/shared.md"]);
-});
-
-test("an instruction file the session already loaded is not sent again", async ($, on) => {
-  seedIdeState(on, connectionWith(OPEN_FILE));
-  const { submittedPrompts } = captureSubmittedPrompts(on);
-  answerNestedInstructions(on);
-  on("classic.InstructionsLoaded", () => ({}));
-
-  await $.classic.InstructionsLoaded({
-    file_path: "/work/app/src/CLAUDE.md",
-    memory_type: "Project",
-    load_reason: "nested_traversal",
-  } as any);
-  await submitTypedPrompt($, "hello", "row-1");
-
-  expect(submittedPrompts[0].context).toEqual([
-    ideSelectionContext(OPEN_FILE),
-    "Contents of /work/app/shared.md:\n\nShared rules.",
-  ]);
-});
-
-test("after a compaction or a /clear, an open file brings its instruction files again", async ($, on) => {
-  const seededState = seedIdeState(on, connectionWith(OPEN_FILE));
-  const { submittedPrompts } = captureSubmittedPrompts(on);
-  answerNestedInstructions(on);
-  on("classic.PostCompact", () => ({}));
-  on("classic.SessionStart", () => ({}));
-
-  await submitTypedPrompt($, "hello", "row-1");
-  await $.classic.PostCompact({ trigger: "auto", compact_summary: "" } as any);
-  seededState.connection = connectionWith(OPEN_FILE);
-  await submitTypedPrompt($, "after compaction", "row-2");
-  await $.classic.SessionStart({ source: "clear" } as any);
-  seededState.connection = connectionWith(OPEN_FILE);
-  await submitTypedPrompt($, "after clear", "row-3");
-
-  expect(submittedPrompts.map((prompt) => prompt.context.length)).toEqual([3, 3, 3]);
-});
-
-test("a selection brings no instruction files, as in the CLI", async ($, on) => {
-  seedIdeState(on, CONNECTION);
-  const { submittedPrompts } = captureSubmittedPrompts(on);
-  const ancestorRequests = answerNestedInstructions(on);
-
-  await submitTypedPrompt($, "hello", "row-1");
-
-  expect(ancestorRequests).toEqual([]);
-  expect(submittedPrompts[0].context).toEqual([ideSelectionContext(SELECTION)]);
+  expect(seededState.pendingSelection).toBeNull();
 });
 
 test("a selection in a file Claude may not read goes nowhere and is used up, as in the CLI", async ($, on) => {
-  const seededState = seedIdeState(on, CONNECTION);
+  const seededState = seedIdeState(on, SELECTION);
   const { submittedPrompts } = captureSubmittedPrompts(on);
   const checkedReads: unknown[] = [];
   on("tool.check", { tool: "Read" }, (_$: any, e: any) => {
@@ -432,11 +516,11 @@ test("a selection in a file Claude may not read goes nowhere and is used up, as 
   expect(checkedReads).toEqual([{ file_path: SELECTION.filePath }]);
   expect(submittedPrompts[0].context ?? []).toEqual([]);
   expect(seededState.selectionNotes).toEqual({});
-  expect(seededState.connection?.pendingSelection).toBeNull();
+  expect(seededState.pendingSelection).toBeNull();
 });
 
 test("a selection in a file Claude may read, or may be asked about, still goes", async ($, on) => {
-  seedIdeState(on, CONNECTION);
+  seedIdeState(on, SELECTION);
   const { submittedPrompts } = captureSubmittedPrompts(on);
   on("tool.check", { tool: "Read" }, () => ({ decision: "ask" }));
 
@@ -446,7 +530,7 @@ test("a selection in a file Claude may read, or may be asked about, still goes",
 });
 
 test("a skill or prompt command gets the selection, as the CLI's skill turn does", async ($, on) => {
-  seedIdeState(on, CONNECTION);
+  seedIdeState(on, SELECTION);
   const { submittedPrompts } = captureSubmittedPrompts(on);
 
   await $.prompt.submit({ text: "/echo", wait: false, origin: COMPOSER_ORIGIN, command: { name: "echo", args: "" } });
@@ -455,28 +539,26 @@ test("a skill or prompt command gets the selection, as the CLI's skill turn does
 });
 
 test("a local command uses the selection up, one that prints nothing keeps it", async ($, on) => {
-  const seededState = seedIdeState(on, CONNECTION);
+  const seededState = seedIdeState(on, SELECTION);
   on("command.run", (_$: any, e: any) => (e.command === "cost" ? { text: "Total cost: $0.01" } : {}));
 
   await $.command.run({ command: "echo", args: "", origin: COMPOSER_ORIGIN } as any);
-  expect(seededState.connection?.pendingSelection).toEqual(SELECTION);
+  expect(seededState.pendingSelection).toEqual(SELECTION);
 
   await $.command.run({ command: "cost", args: "", origin: { kind: "plugin", name: "other" } } as any);
-  expect(seededState.connection?.pendingSelection).toEqual(SELECTION);
+  expect(seededState.pendingSelection).toEqual(SELECTION);
 
   await $.command.run({ command: "cost", args: "", origin: COMPOSER_ORIGIN } as any);
-  expect(seededState.connection?.pendingSelection).toBeNull();
+  expect(seededState.pendingSelection).toBeNull();
 });
 
-test("a prompt gets nothing from a plugin, without a connection or once dismissed", async ($, on) => {
-  const seededState = seedIdeState(on, CONNECTION);
+test("a prompt gets nothing from a plugin or with nothing pending", async ($, on) => {
+  const seededState = seedIdeState(on, SELECTION);
   const { submittedPrompts } = captureSubmittedPrompts(on);
 
   await $.prompt.submit({ text: "from a plugin", wait: false, origin: { kind: "plugin", name: "other" } as any });
-  seededState.connection = null;
-  await $.prompt.submit({ text: "no ide", wait: false, origin: COMPOSER_ORIGIN });
-  seededState.connection = connectionWith(null);
-  await $.prompt.submit({ text: "dismissed", wait: false, origin: COMPOSER_ORIGIN });
+  seededState.pendingSelection = null;
+  await $.prompt.submit({ text: "nothing pending", wait: false, origin: COMPOSER_ORIGIN });
 
-  expect(submittedPrompts.map((prompt) => prompt.context ?? [])).toEqual([[], [], []]);
+  expect(submittedPrompts.map((prompt) => prompt.context ?? [])).toEqual([[], []]);
 });

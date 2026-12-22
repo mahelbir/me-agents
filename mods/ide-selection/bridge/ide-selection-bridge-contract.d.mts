@@ -1,2 +1,10 @@
-export declare const BRIDGE_SKIP_VALID_CHECK_FLAG: string;
+export declare const BRIDGE_TOKEN_HEADER: string;
+export declare const BRIDGE_STARTER_ENV: Record<string, string>;
+export declare const BRIDGE_HOLD_MS: number;
 export declare const SELECTION_CHARACTER_LIMIT: number;
+
+export declare const bridgePollPathOf: (bridgePoll: {
+  sessionFolder: string;
+  ideCursor: string;
+  isValidCheckSkipped: boolean;
+}) => string;

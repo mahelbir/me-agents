@@ -2,14 +2,16 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-const BRIDGE_PATH = fileURLToPath(new URL("../bridge/ide-selection-bridge.mjs", import.meta.url));
+import { BRIDGE_STARTER_ENV, BRIDGE_TOKEN_HEADER, bridgePollPathOf } from "../bridge/ide-selection-bridge-contract.mjs";
+
+const BRIDGE_STARTER_PATH = fileURLToPath(new URL("../bridge/ide-selection-bridge-starter.mjs", import.meta.url));
 const WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const IDE_AUTH_TOKEN = "test-token";
 const ENGINE_VERSION = "2.1.0-test";
@@ -131,24 +133,108 @@ const writeIdeLocks = async (ideLocks) => {
   return configFolder;
 };
 
-const startBridge = async ({ sessionFolder, ideLocks, bridgeEnv = {}, bridgeArgs = [] }) => {
-  const configFolder = await writeIdeLocks(ideLocks);
-  const bridgeProcess = spawn(process.execPath, [BRIDGE_PATH, sessionFolder, ENGINE_VERSION, ...bridgeArgs], {
-    env: { ...process.env, CLAUDE_CONFIG_DIR: configFolder, ...bridgeEnv },
+const runBridgeStarter = (configFolder, bridgeEnv = {}) =>
+  new Promise((resolve, reject) => {
+    const starterProcess = spawn(process.execPath, [BRIDGE_STARTER_PATH, ENGINE_VERSION], {
+      env: {
+        ...process.env,
+        ...BRIDGE_STARTER_ENV,
+        CLAUDE_CONFIG_DIR: configFolder,
+        CLAUDE_PLUGIN_DATA: join(configFolder, "data"),
+        ...bridgeEnv,
+      },
+    });
+    let starterOutput = "";
+    let starterErrors = "";
+    starterProcess.stdout.on("data", (outputChunk) => (starterOutput += outputChunk));
+    starterProcess.stderr.on("data", (errorChunk) => (starterErrors += errorChunk));
+    starterProcess.on("close", (exitCode) =>
+      exitCode === 0 ? resolve(JSON.parse(starterOutput)) : reject(new Error(`starter exited with ${exitCode}: ${starterErrors}`)),
+    );
   });
-  const bridge = { bridgeEvents: [], bridgeErrors: [] };
-  let bridgeOutput = "";
-  bridgeProcess.stdout.on("data", (outputChunk) => {
-    const outputLines = (bridgeOutput + outputChunk).split("\n");
-    bridgeOutput = outputLines.pop();
-    bridge.bridgeEvents.push(...outputLines.filter(Boolean).map((outputLine) => JSON.parse(outputLine)));
+
+const askBridge = (bridgeAddress, requestPath, { bridgeToken = bridgeAddress.token, abortSignal } = {}) =>
+  new Promise((resolve, reject) => {
+    const bridgeRequest = httpRequest(
+      new URL(requestPath, bridgeAddress.url),
+      {
+        ...(bridgeAddress.socketPath ? { socketPath: bridgeAddress.socketPath } : {}),
+        headers: { [BRIDGE_TOKEN_HEADER]: bridgeToken },
+        signal: abortSignal,
+      },
+      (bridgeResponse) => {
+        let responseText = "";
+        bridgeResponse.on("data", (responseChunk) => (responseText += responseChunk));
+        bridgeResponse.on("end", () =>
+          resolve({ status: bridgeResponse.statusCode, ideUpdate: responseText ? JSON.parse(responseText) : null }),
+        );
+        bridgeResponse.on("error", reject);
+      },
+    );
+    bridgeRequest.on("error", reject);
+    bridgeRequest.end();
   });
-  bridgeProcess.stderr.on("data", (errorChunk) => bridge.bridgeErrors.push(String(errorChunk)));
-  bridge.stop = async () => {
-    bridgeProcess.kill();
-    await rm(configFolder, { recursive: true, force: true });
+
+const openChat = (bridgeAddress, sessionFolder, { isValidCheckSkipped = false } = {}) => {
+  const chat = { bridgeEvents: [], responseStatuses: [] };
+  const chatAbort = new AbortController();
+  const followIde = async () => {
+    let ideCursor = "";
+    let ideName = null;
+    while (!chatAbort.signal.aborted) {
+      const { status, ideUpdate } = await askBridge(
+        bridgeAddress,
+        bridgePollPathOf({ sessionFolder, ideCursor, isValidCheckSkipped }),
+        { abortSignal: chatAbort.signal },
+      );
+      chat.responseStatuses.push(status);
+      if (!ideUpdate) {
+        continue;
+      }
+      if (ideUpdate.ideName !== ideName) {
+        chat.bridgeEvents.push(
+          ideUpdate.ideName === null ? { kind: "disconnected" } : { kind: "connected", ideName: ideUpdate.ideName },
+        );
+      }
+      ideName = ideUpdate.ideName;
+      ideCursor = ideUpdate.ideCursor;
+      if (ideUpdate.selection) {
+        chat.bridgeEvents.push({ kind: "selection", ...ideUpdate.selection });
+      }
+      chat.bridgeEvents.push(...ideUpdate.mentions.map((mention) => ({ kind: "mention", ...mention })));
+    }
   };
-  return bridge;
+  chat.following = followIde().catch(() => {});
+  chat.close = async () => {
+    chatAbort.abort();
+    await chat.following;
+  };
+  return chat;
+};
+
+const stopBridgeProcess = (bridgeAddress) => {
+  try {
+    process.kill(bridgeAddress.processId);
+  } catch {
+    return;
+  }
+};
+
+const startBridge = async ({ sessionFolder, ideLocks, bridgeEnv = {}, isValidCheckSkipped }) => {
+  const configFolder = await writeIdeLocks(ideLocks);
+  const bridgeAddress = await runBridgeStarter(configFolder, bridgeEnv);
+  const chat = openChat(bridgeAddress, sessionFolder, { isValidCheckSkipped });
+  return {
+    bridgeAddress,
+    configFolder,
+    bridgeEvents: chat.bridgeEvents,
+    chat,
+    stop: async () => {
+      await chat.close();
+      stopBridgeProcess(bridgeAddress);
+      await rm(configFolder, { recursive: true, force: true });
+    },
+  };
 };
 
 const ideLockFor = (fakeIde, workspaceFolders, ideLockFields = {}) => ({
@@ -166,13 +252,16 @@ const waitFor = async (isReady, waitLabel, waitLimitMs = WAIT_LIMIT_MS) => {
   }
 };
 
-const withBridge = async ({ fakeIdeOptions, sessionFolder, workspaceFolders, ideLockFields, bridgeEnv, bridgeArgs }, runChecks) => {
+const withBridge = async (
+  { fakeIdeOptions, sessionFolder, workspaceFolders, ideLockFields, bridgeEnv, isValidCheckSkipped },
+  runChecks,
+) => {
   const fakeIde = await startFakeIde(fakeIdeOptions);
   const bridge = await startBridge({
     sessionFolder,
     ideLocks: [ideLockFor(fakeIde, workspaceFolders ?? [sessionFolder], ideLockFields)],
     bridgeEnv,
-    bridgeArgs,
+    isValidCheckSkipped,
   });
   try {
     await runChecks({ fakeIde, bridge });
@@ -330,14 +419,14 @@ describe("ide-selection bridge", { concurrency: true }, () => {
       const bridge = await startBridge({
         sessionFolder,
         ideLocks: [
-          { ...ideLockFor(olderIde, [sessionFolder]), lockModifiedAt: new Date(Date.now() - 60_000) },
-          { ...ideLockFor(newerIde, [sessionFolder]), lockModifiedAt: new Date() },
+          { ...ideLockFor(olderIde, [sessionFolder], { ideName: "OlderStorm" }), lockModifiedAt: new Date(Date.now() - 60_000) },
+          { ...ideLockFor(newerIde, [sessionFolder], { ideName: "NewerStorm" }), lockModifiedAt: new Date() },
         ],
       });
       try {
         await waitFor(() => bridge.bridgeEvents.length > 0, "the connected event");
-        assert.equal(newerIde.upgradeRequests.length, 1);
-        assert.equal(olderIde.upgradeRequests.length, 0);
+        await sleep(QUIET_PERIOD_MS);
+        assert.deepEqual(bridge.bridgeEvents, [{ kind: "connected", ideName: "NewerStorm" }]);
       } finally {
         await bridge.stop();
       }
@@ -350,14 +439,14 @@ describe("ide-selection bridge", { concurrency: true }, () => {
       const bridge = await startBridge({
         sessionFolder,
         ideLocks: [
-          { ...ideLockFor(parentIde, [sessionFolderNamed("deepest")]), lockModifiedAt: new Date() },
-          { ...ideLockFor(projectIde, [sessionFolder]), lockModifiedAt: new Date(Date.now() - 60_000) },
+          { ...ideLockFor(parentIde, [sessionFolderNamed("deepest")], { ideName: "ParentStorm" }), lockModifiedAt: new Date() },
+          { ...ideLockFor(projectIde, [sessionFolder], { ideName: "ProjectStorm" }), lockModifiedAt: new Date(Date.now() - 60_000) },
         ],
       });
       try {
         await waitFor(() => bridge.bridgeEvents.length > 0, "the connected event");
-        assert.equal(projectIde.upgradeRequests.length, 1);
-        assert.equal(parentIde.upgradeRequests.length, 0);
+        await sleep(QUIET_PERIOD_MS);
+        assert.deepEqual(bridge.bridgeEvents, [{ kind: "connected", ideName: "ProjectStorm" }]);
       } finally {
         await bridge.stop();
       }
@@ -404,40 +493,188 @@ describe("ide-selection bridge", { concurrency: true }, () => {
   test("takes an IDE whose folders don't hold the session's when told to skip the check", async () => {
     const sessionFolder = sessionFolderNamed("skip-check");
     await withBridge(
-      { sessionFolder, workspaceFolders: [sessionFolderNamed("elsewhere")], bridgeArgs: ["--skip-valid-check"] },
+      { sessionFolder, workspaceFolders: [sessionFolderNamed("elsewhere")], isValidCheckSkipped: true },
       async ({ bridge }) => {
         await waitFor(() => bridge.bridgeEvents.length > 0, "the connected event");
       },
     );
   });
 
-  test("leaves an IDE whose folders don't hold the session's", async () => {
+  test("a chat hears nothing from an IDE whose folders don't hold the session's", async () => {
     const sessionFolder = sessionFolderNamed("no-match");
-    await withBridge({ sessionFolder, workspaceFolders: [sessionFolderNamed("elsewhere")] }, async ({ fakeIde }) => {
-      await sleep(QUIET_PERIOD_MS);
-      assert.equal(fakeIde.upgradeRequests.length, 0);
+    const elsewhereFolder = sessionFolderNamed("elsewhere");
+    const onIdeConnected = (sendToBridge) =>
+      sendToBridge({ method: "selection_changed", params: { ...SELECTION_PARAMS, filePath: join(elsewhereFolder, "x.ts") } });
+    await withBridge(
+      { sessionFolder, workspaceFolders: [elsewhereFolder], fakeIdeOptions: { onIdeConnected } },
+      async ({ fakeIde, bridge }) => {
+        await waitFor(() => fakeIde.upgradeRequests.length > 0, "the bridge to connect");
+        await sleep(QUIET_PERIOD_MS);
+        assert.deepEqual(bridge.bridgeEvents, []);
+      },
+    );
+  });
+
+  test("a chat opened after the selection was made gets it at once", async () => {
+    const sessionFolder = sessionFolderNamed("selected-before");
+    const filePath = join(sessionFolder, "src", "x.ts");
+    const onIdeConnected = (sendToBridge) =>
+      sendToBridge({ method: "selection_changed", params: { ...SELECTION_PARAMS, filePath } });
+    await withBridge({ sessionFolder, fakeIdeOptions: { onIdeConnected } }, async ({ fakeIde, bridge }) => {
+      await waitFor(() => bridge.bridgeEvents.length >= 2, "the first chat to hear the selection");
+      const laterChat = openChat(bridge.bridgeAddress, sessionFolder);
+      try {
+        await waitFor(() => laterChat.bridgeEvents.length >= 2, "the later chat to hear the selection", 500);
+        assert.deepEqual(laterChat.bridgeEvents, bridge.bridgeEvents);
+        assert.equal(laterChat.bridgeEvents[1].filePath, filePath);
+        assert.equal(fakeIde.upgradeRequests.length, 1);
+      } finally {
+        await laterChat.close();
+      }
     });
   });
 
-  test("exits once the process that started it is gone", async () => {
-    const configFolder = await writeIdeLocks([]);
-    const starterScript =
-      "const bridgeProcess = require('node:child_process').spawn(process.execPath, process.argv.slice(1), { stdio: 'ignore' });" +
-      "bridgeProcess.unref();" +
-      "console.log(bridgeProcess.pid);";
-    const starterProcess = spawn(process.execPath, ["-e", starterScript, BRIDGE_PATH, sessionFolderNamed("orphan"), ENGINE_VERSION], {
-      env: { ...process.env, CLAUDE_CONFIG_DIR: configFolder },
+  test("a chat hears a selection once, and the next one with an id of its own", async () => {
+    const sessionFolder = sessionFolderNamed("selection-once");
+    const filePath = join(sessionFolder, "src", "x.ts");
+    let sendSelection;
+    const onIdeConnected = (sendToBridge) => {
+      sendSelection = () => sendToBridge({ method: "selection_changed", params: { ...SELECTION_PARAMS, filePath } });
+      sendSelection();
+    };
+    await withBridge({ sessionFolder, fakeIdeOptions: { onIdeConnected } }, async ({ bridge }) => {
+      const selectionEventsOf = () => bridge.bridgeEvents.filter((bridgeEvent) => bridgeEvent.kind === "selection");
+      await waitFor(() => selectionEventsOf().length > 0, "the first selection");
+      await sleep(QUIET_PERIOD_MS);
+      assert.equal(selectionEventsOf().length, 1);
+      sendSelection();
+      await waitFor(() => selectionEventsOf().length > 1, "the second selection");
+      const [firstSelection, secondSelection] = selectionEventsOf();
+      assert.notEqual(firstSelection.selectionId, secondSelection.selectionId);
+      assert.equal(firstSelection.text, secondSelection.text);
     });
-    let starterOutput = "";
-    starterProcess.stdout.on("data", (outputChunk) => {
-      starterOutput += outputChunk;
+  });
+
+  test("a mention reaches a chat with its path from the chat's folder, and no chat opened later", async () => {
+    const sessionFolder = sessionFolderNamed("mention");
+    const onIdeConnected = (sendToBridge) =>
+      setTimeout(
+        () => sendToBridge({ method: "at_mentioned", params: { filePath: join(sessionFolder, "src", "x.ts"), lineStart: 9, lineEnd: 14 } }),
+        300,
+      );
+    await withBridge({ sessionFolder, fakeIdeOptions: { onIdeConnected } }, async ({ bridge }) => {
+      await waitFor(() => bridge.bridgeEvents.some((bridgeEvent) => bridgeEvent.kind === "mention"), "the mention");
+      assert.deepEqual(bridge.bridgeEvents.at(-1), { kind: "mention", filePath: join("src", "x.ts"), lineStart: 10, lineEnd: 15 });
+      const laterChat = openChat(bridge.bridgeAddress, sessionFolder);
+      await sleep(QUIET_PERIOD_MS);
+      await laterChat.close();
+      assert.deepEqual(laterChat.bridgeEvents, [{ kind: "connected", ideName: "FakeStorm" }]);
     });
+  });
+
+  test("connects within a second to a project the IDE opens later", async () => {
+    const sessionFolder = sessionFolderNamed("opened-later");
+    const fakeIde = await startFakeIde();
+    const bridge = await startBridge({ sessionFolder, ideLocks: [] });
     try {
-      await new Promise((resolve) => starterProcess.on("close", resolve));
-      const bridgeProcessId = Number.parseInt(starterOutput, 10);
-      assert.equal(isProcessAlive(bridgeProcessId), true);
-      await waitFor(() => !isProcessAlive(bridgeProcessId), "the bridge to exit", 40_000);
+      await sleep(1500);
+      const { idePort, ideLock } = ideLockFor(fakeIde, [sessionFolder]);
+      await writeFile(join(bridge.configFolder, "ide", `${idePort}.lock`), JSON.stringify(ideLock));
+      await waitFor(() => bridge.bridgeEvents.length > 0, "the connected event", 1000);
+      assert.deepEqual(bridge.bridgeEvents, [{ kind: "connected", ideName: "FakeStorm" }]);
     } finally {
+      await bridge.stop();
+      fakeIde.stop();
+    }
+  });
+
+  test("tells its chats when the IDE closes", async () => {
+    const sessionFolder = sessionFolderNamed("ide-closes");
+    const onIdeConnected = (_sendToBridge, closeIdeSocket) => setTimeout(closeIdeSocket, 300);
+    await withBridge({ sessionFolder, fakeIdeOptions: { onIdeConnected } }, async ({ bridge }) => {
+      await waitFor(() => bridge.bridgeEvents.length >= 2, "the disconnected event");
+      assert.deepEqual(bridge.bridgeEvents.slice(0, 2), [{ kind: "connected", ideName: "FakeStorm" }, { kind: "disconnected" }]);
+    });
+  });
+
+  test("answers a waiting chat with nothing once the hold limit passes, and still brings the next change", async () => {
+    const sessionFolder = sessionFolderNamed("hold-limit");
+    const onIdeConnected = (sendToBridge) =>
+      setTimeout(
+        () => sendToBridge({ method: "selection_changed", params: { ...SELECTION_PARAMS, filePath: join(sessionFolder, "x.ts") } }),
+        1000,
+      );
+    await withBridge(
+      { sessionFolder, fakeIdeOptions: { onIdeConnected }, bridgeEnv: { IDE_SELECTION_BRIDGE_HOLD_MS: "250" } },
+      async ({ bridge }) => {
+        await waitFor(() => bridge.bridgeEvents.some((bridgeEvent) => bridgeEvent.kind === "selection"), "the selection event");
+        assert.equal(bridge.chat.responseStatuses.filter((status) => status === 204).length >= 2, true);
+      },
+    );
+  });
+
+  test("refuses a request without its token", async () => {
+    await withBridge({ sessionFolder: sessionFolderNamed("token") }, async ({ bridge }) => {
+      const { status, ideUpdate } = await askBridge(bridge.bridgeAddress, "/ide?folder=/", { bridgeToken: "wrong" });
+      assert.equal(status, 401);
+      assert.equal(ideUpdate, null);
+    });
+  });
+
+  test("every chat of the machine shares one bridge, also when they start together", async () => {
+    const configFolder = await writeIdeLocks([]);
+    const startedTogether = await Promise.all([1, 2, 3].map(() => runBridgeStarter(configFolder)));
+    try {
+      await sleep(3000);
+      const settledAddress = await runBridgeStarter(configFolder);
+      const aliveProcessIds = [...new Set(startedTogether.map((bridgeAddress) => bridgeAddress.processId))].filter(isProcessAlive);
+      assert.deepEqual(aliveProcessIds, [settledAddress.processId]);
+      assert.deepEqual(await runBridgeStarter(configFolder), settledAddress);
+    } finally {
+      startedTogether.forEach(stopBridgeProcess);
+      await rm(configFolder, { recursive: true, force: true });
+    }
+  });
+
+  test("starts a new bridge when the one on record is gone", async () => {
+    const configFolder = await writeIdeLocks([]);
+    const goneAddress = await runBridgeStarter(configFolder);
+    process.kill(goneAddress.processId, "SIGKILL");
+    await waitFor(() => !isProcessAlive(goneAddress.processId), "the first bridge to be gone");
+    const freshAddress = await runBridgeStarter(configFolder);
+    try {
+      assert.notEqual(freshAddress.processId, goneAddress.processId);
+      assert.equal(isProcessAlive(freshAddress.processId), true);
+    } finally {
+      stopBridgeProcess(freshAddress);
+      await rm(configFolder, { recursive: true, force: true });
+    }
+  });
+
+  test("falls back to a local port when the socket's path would be too long", async () => {
+    const configFolder = await writeIdeLocks([]);
+    const bridgeAddress = await runBridgeStarter(configFolder, { CLAUDE_PLUGIN_DATA: join(configFolder, "d".repeat(100)) });
+    try {
+      assert.equal(bridgeAddress.socketPath, null);
+      assert.match(bridgeAddress.url, /^http:\/\/127\.0\.0\.1:\d+$/);
+      assert.equal((await askBridge(bridgeAddress, "/ping")).status, 200);
+    } finally {
+      stopBridgeProcess(bridgeAddress);
+      await rm(configFolder, { recursive: true, force: true });
+    }
+  });
+
+  test("stays while a chat listens and exits once none has for the idle limit", async () => {
+    const configFolder = await writeIdeLocks([]);
+    const bridgeAddress = await runBridgeStarter(configFolder, { IDE_SELECTION_BRIDGE_IDLE_MS: "800" });
+    const chat = openChat(bridgeAddress, sessionFolderNamed("idle"));
+    try {
+      await sleep(1600);
+      assert.equal(isProcessAlive(bridgeAddress.processId), true);
+      await chat.close();
+      await waitFor(() => !isProcessAlive(bridgeAddress.processId), "the bridge to exit", 3000);
+    } finally {
+      stopBridgeProcess(bridgeAddress);
       await rm(configFolder, { recursive: true, force: true });
     }
   });

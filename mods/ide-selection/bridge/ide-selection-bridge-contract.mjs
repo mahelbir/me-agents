@@ -1,2 +1,7 @@
-export const BRIDGE_SKIP_VALID_CHECK_FLAG = "--skip-valid-check";
+export const BRIDGE_TOKEN_HEADER = "x-ide-selection-token";
+export const BRIDGE_STARTER_ENV = { NODE_USE_SYSTEM_CA: "0" };
+export const BRIDGE_HOLD_MS = 4 * 60 * 1000;
 export const SELECTION_CHARACTER_LIMIT = 2000;
+
+export const bridgePollPathOf = ({ sessionFolder, ideCursor, isValidCheckSkipped }) =>
+  `/ide?${new URLSearchParams({ folder: sessionFolder, cursor: ideCursor, skipValidCheck: isValidCheckSkipped ? "1" : "0" })}`;

@@ -1,4 +1,5 @@
 export type IdeSelection = {
+  selectionId: string;
   filePath: string;
   displayPath: string;
   text: string;
@@ -7,17 +8,23 @@ export type IdeSelection = {
   isEmpty: boolean;
 };
 
-export type IdeConnection = { ideName: string; bridgeId: string; pendingSelection: IdeSelection | null };
-
 export type IdeMention = { filePath: string; lineStart: number | null; lineEnd: number | null };
+
+export type IdeUpdate = {
+  ideCursor: string;
+  ideName: string | null;
+  selection?: IdeSelection | null;
+  mentions: IdeMention[];
+};
+
+export type PendingSelection = IdeSelection & { ideName: string };
 
 declare module "claude-code" {
   interface PluginState {
     "ide-selection": {
-      connection: IdeConnection | null;
+      pendingSelection: PendingSelection | null;
+      usedSelectionId: string | null;
       selectionNote: StateFamily<string | null>;
-      hasSelectionNotes: boolean;
-      instructionPaths: string[];
     };
   }
 }
