@@ -73,9 +73,9 @@ When the user requests a new skill, decide where to create it based on scope:
 - Plugins live in `plugins/<plugin>/`: manifest in `.claude-plugin/plugin.json`, the skill in `skills/<skill>/` with
   its `tests/*.test.mjs` run by `node --test`, and the hooks in `hooks/hooks.json`. The skill folder holds only
   what any harness can load, so it works on its own where hooks or plugins are not supported.
-- `kur.mjs` (god file) sets up a machine on any OS and is safe to rerun: it links `kit/` to `~/.agents/kit` and, when
-  there is no `codex` command, the one inside the ChatGPT app to `~/.local/bin`; merges each app's settings template in
-  `kit/` into that app's settings file, leaving keys the template lacks alone and
+- `kur.mjs` (god file) sets up a machine on any OS and is safe to rerun: it links `kit/` to `~/.agents/kit` and each
+  missing command that a desktop app ships inside itself to `~/.local/bin`, so the command updates with its app; merges
+  each app's settings template in `kit/` into that app's settings file, leaving keys the template lacks alone and
   waiting while the app runs; installs each missing command-line tool that has an install command in its lists once that
   command's installer and the tool's prerequisites are on the machine, and prints a manual step last for every other
   missing tool, package manager, unfinished setup and desktop app; then installs plugins app by app. Claude Code, Codex

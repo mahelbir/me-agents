@@ -35,7 +35,10 @@ const agyPluginsPath = join(homePath, '.gemini', 'config', 'plugins');
 const t3AgyProfilesPath = join(homePath, '.t3', 'userdata', 'providers', 'antigravity');
 const codexConfigPath = join(process.env.CODEX_HOME ?? join(homePath, '.codex'), 'config.toml');
 const userBinPath = join(homePath, '.local', 'bin');
-const codexAppCommandPath = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex';
+const bundledCommands = [
+  { commandName: 'codex', commandPath: '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex' },
+  { commandName: 'opencode', commandPath: '/Applications/OpenCode.app/Contents/Resources/opencode-cli' },
+];
 
 const repoHooksPath = '.githooks';
 const repoMarketplaceName = 'me-agents';
@@ -897,7 +900,9 @@ createLink(agentsKitPath, repoKitPath);
 await enableRepoHooks();
 
 refreshPath();
-if (!hasCommand('codex') && existsSync(codexAppCommandPath)) createLink(join(userBinPath, 'codex'), codexAppCommandPath);
+for (const { commandName, commandPath } of bundledCommands) {
+  if (!hasCommand(commandName) && existsSync(commandPath)) createLink(join(userBinPath, commandName), commandPath);
+}
 for (const settingsTemplate of settingsTemplates) await applySettingsTemplate(settingsTemplate);
 const tools = [...baseTools, ...(isAppPresent('claude', 'LSP araçları') ? lspServers : []), ...agentTools];
 const installableToolCommands = listInstallableToolCommands(tools);
