@@ -10,6 +10,7 @@ Public repository of an AI agent setup, published as a plugin marketplace.
 - Skills run in any agent harness: a harness-specific tool or path appears only as one option beside the neutral way.
 - Skill content is written for an agent: write and edit it with the `writing-for-agents` and `skill-creator` skills.
   `no-ai-slop` matches only text a person reads.
+- Claude Code means its desktop app first and the CLI second: design, test and document for the app.
 - A plugin works in Claude Code, Codex and Antigravity, its hooks included; only a mod is for Claude Code alone. Before
   writing a hook, read the hook docs of [Claude Code](https://code.claude.com/docs/en/hooks.md) and
   [Codex](https://learn.chatgpt.com/docs/hooks.md), and for Antigravity its built-in `agy-customizations` skill,
@@ -20,7 +21,8 @@ Public repository of an AI agent setup, published as a plugin marketplace.
 - A hook runs only when it is needed, as every match starts a Node process: give it the narrowest event and `matcher`,
   plus an `if` for the apps that honour it.
 - Agent instruction files are one family: `AGENTS.md`, `CLAUDE.md`, `AGENTS.local.md` and `CLAUDE.local.md`, in any
-  letter case. Code or text that reads or writes one of them covers the whole family.
+  letter case. Code or text that reads or writes one of them covers the whole family. Claude Code loads both
+  `CLAUDE.md` and `AGENTS.md`, the latter through its built-in `cc-plugin-agents-md` plugin.
 - The user's global agent instructions are one shared text kept in a file per app: `~/.claude/CLAUDE.md` for Claude
   Code, `~/.codex/AGENTS.md` for Codex, `~/.config/opencode/AGENTS.md` for OpenCode and `~/.gemini/config/AGENTS.md`
   for Antigravity. A change to the shared text goes into every one of them; a line about one app stays in its file.
