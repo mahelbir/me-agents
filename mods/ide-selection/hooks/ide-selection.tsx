@@ -9,12 +9,12 @@ import type {
 } from "claude-code";
 
 import {
-  BRIDGE_HOLD_MS,
+  BRIDGE_POLL_LIMIT_MS,
   BRIDGE_STARTER_ENV,
   BRIDGE_TOKEN_HEADER,
   bridgePollPathOf,
 } from "../bridge/ide-selection-bridge-contract.mjs";
-import { ideSelectionContext, ideSelectionNote, selectionLinesOf } from "../bridge/ide-selection-text.mjs";
+import { ideSelectionContext, ideSelectionLabel, ideSelectionNote } from "../bridge/ide-selection-text.mjs";
 import type { IdeMention, IdeSelection, IdeUpdate, PendingSelection } from "../types";
 
 type BridgeAddress = { url: string; socketPath: string | null; token: string };
@@ -27,7 +27,6 @@ const selectionNote = atom({ plugin: "ide-selection", key: "selectionNote" } as 
 
 const PERSON_ORIGIN_KINDS: ReadonlySet<PromptOrigin["kind"]> = new Set(["composer", "sdk", "bridge"]);
 const NATIVE_IDE_SURFACES: ReadonlySet<RenderSurface> = new Set(["terminal", "vscode"]);
-const BRIDGE_POLL_GRACE_MS = 30 * 1000;
 const BRIDGE_RETRY_MIN_DELAY_MS = 1000;
 const BRIDGE_RETRY_MAX_DELAY_MS = 60 * 1000;
 const ENV_TRUTHY_VALUES: ReadonlySet<string> = new Set(["1", "true", "yes", "on"]);
@@ -38,19 +37,13 @@ const T3_CODE_ENTRYPOINT = "t3-code";
 let bridgeLink: BridgeLink | null = null;
 let bridgeQueue: Promise<void> = Promise.resolve();
 let selectionNoteDraft: SelectionNoteDraft | null = null;
-
-export const fileNameOf = (filePath: string) => filePath.split(/[\\/]/).pop() || filePath;
+let cursorMove: { pendingId: string; latestId: string } | null = null;
 
 const envFlagOf = (envValue: string | undefined) => envValue?.trim().toLowerCase() ?? "";
 
 export const isEnvTruthy = (envValue: string | undefined) => ENV_TRUTHY_VALUES.has(envFlagOf(envValue));
 
 export const isEnvDefinedFalsy = (envValue: string | undefined) => ENV_FALSY_VALUES.has(envFlagOf(envValue));
-
-export const ideSelectionLabel = (selection: IdeSelection) =>
-  selection.isEmpty
-    ? `⧉ In ${fileNameOf(selection.filePath)}`
-    : `⧉ ${selectionLinesOf(selection)} selected · ${fileNameOf(selection.filePath)}`;
 
 export const isSameSelection = (selection: IdeSelection | null, otherSelection: IdeSelection | null) =>
   ideSelectionContext(selection) === ideSelectionContext(otherSelection);
@@ -101,7 +94,7 @@ const usePendingSelection = async ($: EngineInterface, selection: PendingSelecti
   if (!selection) {
     return;
   }
-  await rememberUsedSelection($, selection.selectionId);
+  await rememberUsedSelection($, cursorMove?.pendingId === selection.selectionId ? cursorMove.latestId : selection.selectionId);
   await update($, pendingSelection, (latestSelection) =>
     latestSelection?.selectionId === selection.selectionId ? null : latestSelection,
   );
@@ -111,9 +104,12 @@ const offerSelection = async ($: EngineInterface, selection: PendingSelection | 
   if (selection && selection.selectionId === (await read($, usedSelectionId))) {
     return;
   }
-  const isRedrawNeedless = isSameSelection(await read($, pendingSelection), selection) && (selection?.isEmpty ?? true);
+  const shownSelection = await read($, pendingSelection);
+  const isRedrawNeedless = isSameSelection(shownSelection, selection) && (selection?.isEmpty ?? true);
   if (!isRedrawNeedless) {
     await update($, pendingSelection, () => selection);
+  } else if (shownSelection && selection) {
+    cursorMove = { pendingId: shownSelection.selectionId, latestId: selection.selectionId };
   }
 };
 
@@ -165,7 +161,7 @@ const pollBridge = async (
 ): Promise<IdeUpdate | null> => {
   const pollResponse = await $.http.fetch(`${bridgeAddress.url}${bridgePollPathOf({ ...followedLink, ideCursor })}`, {
     headers: { [BRIDGE_TOKEN_HEADER]: bridgeAddress.token },
-    timeoutMs: BRIDGE_HOLD_MS + BRIDGE_POLL_GRACE_MS,
+    timeoutMs: BRIDGE_POLL_LIMIT_MS,
     ...(bridgeAddress.socketPath ? { socketPath: bridgeAddress.socketPath } : {}),
   });
   if (!pollResponse.ok) {

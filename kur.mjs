@@ -33,6 +33,7 @@ const ccSwitchSkillsPath = join(homePath, '.cc-switch', 'skills');
 const agySkillsPath = join(homePath, '.gemini', 'config', 'skills');
 const agyPluginsPath = join(homePath, '.gemini', 'config', 'plugins');
 const t3AgyProfilesPath = join(homePath, '.t3', 'userdata', 'providers', 'antigravity');
+const opencodePluginsPath = join(homePath, '.config', 'opencode', 'plugins');
 const codexConfigPath = join(process.env.CODEX_HOME ?? join(homePath, '.codex'), 'config.toml');
 const userBinPath = join(homePath, '.local', 'bin');
 const bundledCommands = [
@@ -177,6 +178,7 @@ const buildRepoAgyPlugins = (parentPath, pluginNames) =>
 const repoModIds = listDirectoryNames(repoModsPath, '.claude-plugin', 'plugin.json').map(buildRepoPluginId);
 const repoCodexModIds = listDirectoryNames(repoModsPath, '.codex-plugin', 'plugin.json').map(buildRepoPluginId);
 const repoAgyModNames = listDirectoryNames(repoModsPath, '.antigravity-plugin', 'plugin.json');
+const repoOpencodeModNames = listDirectoryNames(repoModsPath, 'package.json');
 const repoHookPluginNames = listDirectoryNames(repoPluginsPath, 'hooks', 'hooks.json');
 const repoHookPluginIds = repoHookPluginNames.map(buildRepoPluginId);
 const claudeCatalog = {
@@ -212,6 +214,7 @@ const pluginApps = [
   { appCommand: 'claude', listAppPlugins: listClaudePlugins, listMissingPluginIds: listMissingClaudePluginIds, installAppPlugins: installClaudePlugins },
   { appCommand: 'codex', listAppPlugins: listCodexPlugins, listMissingPluginIds: listMissingCodexPluginIds, installAppPlugins: installCodexPlugins },
   { appCommand: 'agy', listAppPlugins: listAgyPlugins, listMissingPluginIds: listMissingAgyPluginIds, installAppPlugins: installAgyPlugins },
+  { appCommand: 'opencode', listAppPlugins: listOpencodePlugins, listMissingPluginIds: listMissingOpencodePluginIds, installAppPlugins: installOpencodePlugins },
 ];
 
 const windowsPathScript =
@@ -723,6 +726,24 @@ function linkT3AgyPlugins() {
     for (const pluginName of installedPluginNames) {
       createLink(join(t3AgyProfilesPath, profileName, 'config', 'plugins', pluginName), join(agyPluginsPath, pluginName));
     }
+  }
+}
+
+function listOpencodePlugins() {
+  return repoOpencodeModNames.filter((modName) => readLinkStat(join(opencodePluginsPath, modName)));
+}
+
+function listMissingOpencodePluginIds(opencodePluginNames) {
+  return repoOpencodeModNames.filter((modName) => !opencodePluginNames.includes(modName));
+}
+
+async function installOpencodePlugins(opencodePluginNames, isInstallApproved) {
+  const missingPluginIds = listMissingOpencodePluginIds(opencodePluginNames);
+  for (const modName of repoOpencodeModNames) {
+    const isInstalled = !missingPluginIds.includes(modName);
+    if (!isInstalled && !isInstallApproved) continue;
+    createLink(join(opencodePluginsPath, modName), join(repoModsPath, modName));
+    if (!isInstalled) setupNotes.push(`opencode ${modName}: OpenCode uygulamasını yeniden başlat, bu plugini sorduğunda Enable'a bas`);
   }
 }
 

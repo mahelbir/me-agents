@@ -12,9 +12,13 @@ Public repository of an AI agent setup, published as a plugin marketplace.
   `no-ai-slop` matches only text a person reads.
 - Claude Code means its desktop app first and the CLI second: design, test and document for the app.
 - A plugin works in Claude Code, Codex and Antigravity, its hooks included. A mod is for Claude Code; one that also
-  serves Codex and Antigravity stays in its one folder, as an installed plugin sees only its own files, and gives each
-  app its own hooks file and its own manifest, in `.codex-plugin/` and `.antigravity-plugin/`. Keep `plugin.json` out
-  of the root: Codex reads it first and refuses the schema Antigravity needs. Before
+  serves other apps stays in its one folder, as an installed plugin sees only its own files, and gives each
+  app its own manifest: `.codex-plugin/` and `.antigravity-plugin/`, each with its own hooks file, and for OpenCode the
+  root `package.json`, whose exports name the server part and the desktop label's `plugin.toml`. Keep `plugin.json` out
+  of the root: Codex reads it first and refuses the schema Antigravity needs. An OpenCode plugin runs inside OpenCode's
+  own process, on Bun: an error it lets through stops the user's prompt, and `process.execPath` isn't Node there. Its
+  API is in the [plugin docs](https://opencode.ai/docs/build/plugins); the desktop part can't import a file outside its
+  folder. Before
   writing a hook, read the hook docs of [Claude Code](https://code.claude.com/docs/en/hooks.md) and
   [Codex](https://learn.chatgpt.com/docs/hooks.md), and for Antigravity its built-in `agy-customizations` skill,
   `~/.gemini/antigravity/builtin/skills/agy-customizations/docs/hooks.md`, with each tool's argument names in
@@ -84,7 +88,8 @@ When the user requests a new skill, decide where to create it based on scope:
   the language servers are skipped too.
   Every mod goes into Claude Code's catalog, into Codex's or Antigravity's too when it has that app's manifest, and
   every plugin that ships hooks into all of them, all found from the folders. The ones in Antigravity are also linked into
-  T3 Code's Antigravity profiles, which load no plugin of the user's. A tool, marketplace or plugin goes into its
+  T3 Code's Antigravity profiles, which load no plugin of the user's. A mod with an OpenCode manifest is linked into
+  OpenCode's plugins folder, as its CLI installs no local folder. A tool, marketplace or plugin goes into its
   lists, a plugin into the list of each app it runs in, and an app setting or plugin option into
   its template, never onto one machine by hand; a template holds nothing machine-specific, and a value that only one OS
   accepts goes into the template's per-OS part. A language or toolchain is never installed by the script, not even as

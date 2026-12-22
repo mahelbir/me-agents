@@ -1,6 +1,6 @@
 # IDE Selection
 
-The code you select in your IDE, in Claude Code sessions of the desktop app. It also works [in Codex, Antigravity and T3 Code](#in-codex-antigravity-and-t3-code), with less to see on screen.
+The code you select in your IDE, in Claude Code sessions of the desktop app. It also works [in OpenCode, Codex, Antigravity and T3 Code](#in-opencode-codex-antigravity-and-t3-code), with less to see on screen in most of them.
 
 The CLI reads your editor selection through `/ide`. The desktop app's Code tab doesn't connect to your IDE, so Claude can't see what you selected. This mod connects for it:
 
@@ -12,17 +12,22 @@ The CLI reads your editor selection through `/ide`. The desktop app's Code tab d
 
 Select code in the IDE, then send your prompt in the desktop app.
 
-## In Codex, Antigravity and T3 Code
+## In OpenCode, Codex, Antigravity and T3 Code
 
-The selection goes to the agent by the same rules: the same text, once per change, from the IDE window that has the chat's project open. These apps have no place for the band, its **×** or **Send to Claude**, so you can't see or drop a selection before you send. They also have no permission rule to ask, so a selection in a file such as `.env` goes too.
+The selection goes to the agent by the same rules: the same text, once per change, from the IDE window that has the chat's project open. The mod asks no permission rule in these apps, so a selection in a file such as `.env` goes too. **Send to Claude** writes nothing there.
+
+OpenCode Desktop shows the band's text as a label above the prompt box, `⧉ 12 lines selected · server.ts`, and under the box on the new-chat screen. A click on the label drops the selection from that chat; on the new-chat screen, from the chats you start after it. The other apps have no place for a label, so you can't see or drop a selection there before you send.
 
 | App | What you see when a selection goes |
 | --- | --- |
+| OpenCode Desktop 2.6 or newer | A file on your message, `Lines 10-21 of server.ts`, or `Cursor in server.ts` when only the cursor is in a file. |
 | Codex (ChatGPT app) | `⧉ Sent with your last message: 12 lines from src/server.ts in WebStorm`, which Codex shows as a warning after the message. |
 | Antigravity 2.39 or newer | Nothing. |
-| T3 Code | The same as in the agent's own app above, and nothing in a Claude chat. |
+| T3 Code | With Codex or Antigravity, the same as in the agent's own app above; nothing in a Claude chat. |
 
-The bridge described below has to be running when you select. If no chat has started it yet, your first prompt does, and goes without the selection. Select again for the next one.
+The bridge described below has to be running when you select. OpenCode Desktop starts it when it shows a chat. In the other apps, if no chat has started it yet, your first prompt does, and goes without the selection. Select again for the next one.
+
+OpenCode's terminal interface has an IDE connection of its own, so with this mod installed a selection goes twice there. Turn OpenCode's off with `"prompt": { "editor": false }` in `~/.config/opencode/cli.json`.
 
 ## Requirements
 
@@ -35,7 +40,7 @@ In Claude Code, the mod runs in the desktop app and in T3 Code. In a terminal or
 
 ## Settings
 
-In Claude Code, the mod reads the environment variables the CLI reads for its IDE connection. Codex and Antigravity use only `CLAUDE_CODE_IDE_HOST_OVERRIDE` and `MCP_TIMEOUT`; to turn the selection off there, turn the plugin off.
+In Claude Code, the mod reads the environment variables the CLI reads for its IDE connection. OpenCode, Codex and Antigravity use only `CLAUDE_CODE_IDE_HOST_OVERRIDE` and `MCP_TIMEOUT`; to turn the selection off there, turn the plugin off.
 
 | Variable | Effect |
 | --- | --- |
@@ -54,6 +59,15 @@ In Claude Code, the mod reads the environment variables the CLI reads for its ID
 ```
 
 Answer `y` to add the marketplace, then pick a scope. In the desktop app, click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `mahelbir/me-agents`, then **Add plugin**.
+
+**OpenCode**, from a clone of this repository:
+
+```bash
+mkdir -p ~/.config/opencode/plugins
+ln -s "$PWD/mods/ide-selection" ~/.config/opencode/plugins/ide-selection
+```
+
+Then restart OpenCode Desktop and click **Enable** when it asks about IDE Selection. The question is about the label alone, and comes back when an update changes the label's files. OpenCode calls its plugin interface for the desktop app experimental, so an OpenCode update can break the label; selections still go without it.
 
 **Codex**, and Codex in T3 Code:
 
@@ -88,7 +102,7 @@ The IDE plugin runs a WebSocket server on `127.0.0.1`. It writes the server's po
 3. remembers each window's last selection, the last of those that come within 100 milliseconds of each other, its text cut one character past the 2000 Claude reads,
 4. gives each chat the window whose project holds the session's folder, with accented folder names compared in one Unicode form (NFC), as the CLI does; where several windows hold it, the one with the deepest project wins, then the newest lock file.
 
-The first chat of any app starts the bridge through `bridge/ide-selection-bridge-starter.mjs`, and later chats find it running. A Claude Code chat asks the bridge for news with a request the bridge holds until there is some, for up to 4 minutes, so nothing polls. In Codex and Antigravity, a hook runs `hooks/ide-selection-prompt.mjs` once per prompt: it asks the bridge what this chat hasn't had yet, takes about 60 milliseconds, and never waits for a bridge to start. With four chats open, the bridge used 71 MB of memory; idle and connected to an IDE, it used 0.01 seconds of CPU time in 45 seconds. It runs as long as an IDE or a Claude Code chat is connected and exits an hour after the last one leaves. After an update, the new version's bridge takes over, and the old one exits an hour after its last chat or prompt. What you select while it's not running is lost.
+The first chat of any app starts the bridge through `bridge/ide-selection-bridge-starter.mjs`, and later chats find it running. A Claude Code chat asks the bridge for news with a request the bridge holds until there is some, for up to 4 minutes, so nothing polls. In Codex and Antigravity, a hook runs `hooks/ide-selection-prompt.mjs` once per prompt: it asks the bridge what this chat hasn't had yet, takes about 60 milliseconds, and never waits for a bridge to start. OpenCode runs `opencode/ide-selection-server.mjs` inside its own server, so a prompt there asks the bridge without starting a process. Its label, `opencode/gui/init.js`, waits for news through that server with one request per open project, as a Claude Code chat does. With four chats open, the bridge used 71 MB of memory; idle and connected to an IDE, it used 0.01 seconds of CPU time in 45 seconds. It runs as long as an IDE, a Claude Code chat or an OpenCode window is connected and exits an hour after the last one leaves. After an update, the new version's bridge takes over, and the old one exits an hour after its last chat or prompt. What you select while it's not running is lost. Apps that set `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_IDE_HOST_OVERRIDE` or `MCP_TIMEOUT` differently get a bridge each.
 
 A connection the IDE closes is tried again after 3 seconds. An IDE that refuses `initialize`, leaves it unanswered for 30 seconds (`MCP_TIMEOUT` in milliseconds when set) or closes within 10 seconds doubles the wait before the next try, up to 30 seconds; a connection that lasted 10 seconds brings it back to 3. A lost connection drops a selection not sent yet, as in the CLI. When the session's project root moves (`/cd`, a worktree), the chat follows the IDE window of the new folder; a `cd` Claude runs in its shell changes nothing.
 
@@ -98,6 +112,6 @@ These rules come from watching the CLI with a stand-in IDE: the frames each side
 
 The mod sends nothing off this machine itself; a selection goes to the agent as context of the prompts you send. The bridge reads the IDE lock files and connects to the IDE on `127.0.0.1` only. It keeps the last selection of every open IDE window in its memory, also of projects without a chat, and never writes it to disk. Chats reach it over a Unix socket in `~/.agents/data/ide-selection/`, or a port on `127.0.0.1` on Windows and where the socket's path would be too long, with a token from a file only your user can read.
 
-Besides the lock files, the mod reads no file of yours. With the session's transcript it keeps the `⧉ Selected` lines (path and line numbers, without the code) and the id of the last selection used, so a chat picks up where it was after its process restarts. For Codex and Antigravity, the bridge remembers in its memory which selection each chat had last.
+Besides the lock files, the mod reads no file of yours. With the session's transcript it keeps the `⧉ Selected` lines (path and line numbers, without the code) and the id of the last selection used, so a chat picks up where it was after its process restarts. For OpenCode, Codex and Antigravity, the bridge remembers in its memory which chats took or dropped each IDE window's last selection. OpenCode saves a selection that went with a message in its own chat history, as it does any file you attach.
 
-**What its hooks do.** In Codex and Antigravity, `UserPromptSubmit` adds a selection the chat hasn't had yet as context to your prompt, or starts the bridge when it isn't running. In Claude Code, `session.start`, `session.attach` and `classic.CwdChanged` connect the chat to the bridge, or to the IDE window of the session's new project root; `prompt.submit` adds a selection not sent yet as context to a prompt you typed, after asking the session's permission rules whether Claude may read its file, and passes every prompt on with its text unchanged; a `/clear`'s `classic.SessionStart` gives the emptied chat the IDE's current selection again; `session.append` notes which stored prompt or command took the selection; `command.run` drops a selection not sent yet after a command you typed printed its output; `ui.render` draws the band above the prompt in the desktop app, with its **×**, and the `⧉ Selected` line under the prompt that took the selection, leaving the prompt itself as it is. A toast on the bar by the prompt says when the IDE disconnects. The mod reads and writes the prompt box only when the IDE sends a mention: it reads the character before the cursor to place a space, then writes the mention. It sends no message itself.
+**What its hooks do.** In Codex and Antigravity, `UserPromptSubmit` adds a selection the chat hasn't had yet as context to your prompt, or starts the bridge when it isn't running. In OpenCode, the `prompt` hook does the same with a file on your message, and leaves a subagent's prompt alone. The label asks OpenCode for the `server-write` capability, which it uses only to call the mod's own two methods there: wait for a selection, and drop one. In Claude Code, `session.start`, `session.attach` and `classic.CwdChanged` connect the chat to the bridge, or to the IDE window of the session's new project root; `prompt.submit` adds a selection not sent yet as context to a prompt you typed, after asking the session's permission rules whether Claude may read its file, and passes every prompt on with its text unchanged; a `/clear`'s `classic.SessionStart` gives the emptied chat the IDE's current selection again; `session.append` notes which stored prompt or command took the selection; `command.run` drops a selection not sent yet after a command you typed printed its output; `ui.render` draws the band above the prompt in the desktop app, with its **×**, and the `⧉ Selected` line under the prompt that took the selection, leaving the prompt itself as it is. A toast on the bar by the prompt says when the IDE disconnects. The mod reads and writes the prompt box only when the IDE sends a mention: it reads the character before the cursor to place a space, then writes the mention. It sends no message itself.

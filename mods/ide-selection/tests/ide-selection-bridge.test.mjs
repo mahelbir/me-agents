@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { fork, spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +18,7 @@ import {
 
 const PLUGIN_FOLDER = fileURLToPath(new URL("..", import.meta.url));
 const BRIDGE_STARTER_PATH = join(PLUGIN_FOLDER, "bridge", "ide-selection-bridge-starter.mjs");
+const OPENCODE_HOST_PATH = join(PLUGIN_FOLDER, "tests", "ide-selection-opencode-host.mjs");
 const WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const IDE_AUTH_TOKEN = "test-token";
 const ENGINE_VERSION = "2.1.0-test";
@@ -146,9 +147,9 @@ const isolatedEnvOf = (configFolder) => ({
   CLAUDE_CONFIG_DIR: configFolder,
 });
 
-const runBridgeStarter = (configFolder, bridgeEnv = {}) =>
+const runBridgeStarter = (configFolder, bridgeEnv = {}, starterPath = BRIDGE_STARTER_PATH) =>
   new Promise((resolve, reject) => {
-    const starterProcess = spawn(process.execPath, [BRIDGE_STARTER_PATH, ENGINE_VERSION], {
+    const starterProcess = spawn(process.execPath, [starterPath, ENGINE_VERSION], {
       env: { ...isolatedEnvOf(configFolder), ...BRIDGE_STARTER_ENV, ...bridgeEnv },
     });
     let starterOutput = "";
@@ -628,6 +629,46 @@ describe("ide-selection bridge", { concurrency: true }, () => {
     });
   });
 
+  test("lives through a request without a token whose address it can't read", async () => {
+    await withBridge({ sessionFolder: sessionFolderNamed("unreadable-address") }, async ({ bridge }) => {
+      const { socketPath, url } = bridge.bridgeAddress;
+      const bridgeHost = socketPath ? { socketPath } : { host: "127.0.0.1", port: new URL(url).port };
+      const status = await new Promise((resolve, reject) =>
+        httpRequest({ ...bridgeHost, path: "//" }, (bridgeResponse) => resolve(bridgeResponse.resume().statusCode))
+          .on("error", reject)
+          .end(),
+      );
+      assert.equal(status, 401);
+      assert.equal((await askBridge(bridge.bridgeAddress, "/ping")).status, 200);
+    });
+  });
+
+  test("tries an IDE whose address can't be used once at a time, however often the lock folder changes", async () => {
+    const configFolder = await writeIdeLocks([{ idePort: 99999, ideLock: { workspaceFolders: [], pid: process.pid, transport: "ws" } }]);
+    const triesPath = join(configFolder, "tries.txt");
+    const countTries = `import { appendFileSync } from "node:fs";
+      const RealWebSocket = globalThis.WebSocket;
+      globalThis.WebSocket = class extends RealWebSocket {
+        constructor(...socketArgs) {
+          appendFileSync(${JSON.stringify(triesPath)}, "x");
+          super(...socketArgs);
+        }
+      };`;
+    const bridgeAddress = await runBridgeStarter(configFolder, {
+      NODE_OPTIONS: `--import=data:text/javascript;base64,${Buffer.from(countTries).toString("base64")}`,
+    });
+    try {
+      for (let changeCount = 0; changeCount < 6; changeCount += 1) {
+        await writeFile(join(configFolder, "ide", `note-${changeCount}.txt`), "");
+        await sleep(200);
+      }
+      assert.equal(await readFile(triesPath, "utf8"), "x");
+    } finally {
+      stopBridgeProcess(bridgeAddress);
+      await rm(configFolder, { recursive: true, force: true });
+    }
+  });
+
   test("every chat of the machine shares one bridge, also when they start together", async () => {
     const configFolder = await writeIdeLocks([]);
     const startedTogether = await Promise.all([1, 2, 3].map(() => runBridgeStarter(configFolder)));
@@ -725,16 +766,37 @@ describe("ide-selection bridge", { concurrency: true }, () => {
     const fakeIde = await startFakeIde();
     const configFolder = await writeIdeLocks([ideLockFor(fakeIde, [sessionFolder])]);
     const idleEnv = { IDE_SELECTION_BRIDGE_IDLE_MS: "1500" };
+    const newerBridgeFolder = join(configFolder, "newer-bridge");
+    await cp(join(PLUGIN_FOLDER, "bridge"), newerBridgeFolder, { recursive: true });
+    await appendFile(join(newerBridgeFolder, "ide-selection-bridge-contract.mjs"), "\n");
     const olderAddress = await runBridgeStarter(configFolder, idleEnv);
     await sleep(2500);
-    const newerAddress = await runBridgeStarter(configFolder, { ...idleEnv, MCP_TIMEOUT: "20000" });
+    const newerAddress = await runBridgeStarter(configFolder, idleEnv, join(newerBridgeFolder, "ide-selection-bridge-starter.mjs"));
     try {
+      assert.notEqual(newerAddress.processId, olderAddress.processId);
       assert.equal(isProcessAlive(olderAddress.processId), true);
       await waitFor(() => !isProcessAlive(olderAddress.processId), "the older bridge to exit", 4000);
       await sleep(2000);
       assert.equal(isProcessAlive(newerAddress.processId), true);
     } finally {
       [olderAddress, newerAddress].forEach(stopBridgeProcess);
+      fakeIde.stop();
+      await rm(configFolder, { recursive: true, force: true });
+    }
+  });
+
+  test("two apps with other connection settings each keep their bridge while the IDE is connected", async () => {
+    const fakeIde = await startFakeIde();
+    const configFolder = await writeIdeLocks([ideLockFor(fakeIde, [sessionFolderNamed("other-settings")])]);
+    const idleEnv = { IDE_SELECTION_BRIDGE_IDLE_MS: "1000" };
+    const firstAddress = await runBridgeStarter(configFolder, idleEnv);
+    const secondAddress = await runBridgeStarter(configFolder, { ...idleEnv, MCP_TIMEOUT: "20000" });
+    try {
+      assert.notEqual(secondAddress.processId, firstAddress.processId);
+      await sleep(4500);
+      assert.deepEqual([firstAddress, secondAddress].map(({ processId }) => isProcessAlive(processId)), [true, true]);
+    } finally {
+      [firstAddress, secondAddress].forEach(stopBridgeProcess);
       fakeIde.stop();
       await rm(configFolder, { recursive: true, force: true });
     }
@@ -1044,12 +1106,184 @@ describe("ide-selection prompt hook", { concurrency: true }, () => {
     }
   });
 
-  test("the manifests of the three apps carry one name, version and description", async () => {
-    const [claudeManifest, codexManifest, antigravityManifest] = await Promise.all(
-      [".claude-plugin", ".codex-plugin", ".antigravity-plugin"].map((manifestFolder) => readPluginJson(manifestFolder, "plugin.json")),
-    );
+  test("the manifests of the four apps carry one name, version and description", async () => {
+    const [claudeManifest, ...otherManifests] = await Promise.all([
+      ...[".claude-plugin", ".codex-plugin", ".antigravity-plugin"].map((manifestFolder) => readPluginJson(manifestFolder, "plugin.json")),
+      readPluginJson("package.json"),
+    ]);
     const { name, version, description } = claudeManifest;
-    assert.deepEqual([codexManifest.name, codexManifest.version, codexManifest.description], [name, version, description]);
-    assert.deepEqual([antigravityManifest.name, antigravityManifest.version, antigravityManifest.description], [name, version, description]);
+    for (const otherManifest of otherManifests) {
+      assert.deepEqual([otherManifest.name, otherManifest.version, otherManifest.description], [name, version, description]);
+    }
+    const labelManifest = await readFile(join(PLUGIN_FOLDER, "opencode", "gui", "plugin.toml"), "utf8");
+    assert.equal(labelManifest.split("\n").includes(`version = "${version}"`), true);
+  });
+});
+
+const openOpencode = async ({ configFolder, sessionFolder }) => {
+  const hostProcess = fork(OPENCODE_HOST_PATH, [sessionFolder], { env: isolatedEnvOf(configFolder) });
+  const waitingRequests = new Map();
+  await new Promise((resolve, reject) => {
+    hostProcess.on("exit", (exitCode) => reject(new Error(`the OpenCode host exited with ${exitCode}`)));
+    hostProcess.on("message", ({ isReady, requestId, actionOutput, actionError }) => {
+      if (isReady) {
+        resolve();
+        return;
+      }
+      const { resolve: resolveRequest, reject: rejectRequest } = waitingRequests.get(requestId);
+      return actionError ? rejectRequest(new Error(actionError)) : resolveRequest(actionOutput);
+    });
+  });
+  const askHost = (actionName, actionInput) =>
+    new Promise((resolve, reject) => {
+      const requestId = randomUUID();
+      waitingRequests.set(requestId, { resolve, reject });
+      hostProcess.send({ requestId, actionName, actionInput });
+    });
+  return { askHost, close: () => hostProcess.disconnect() };
+};
+
+const opencodeChatOf = (chatId, chatFields = {}) => ({ id: chatId, time: { created: Date.now() }, ...chatFields });
+
+const readSelectionFile = ({ uri, name }) => ({ name, text: Buffer.from(uri.split(",")[1], "base64").toString() });
+
+const withOpencode = (folderName, runChecks) =>
+  withSelectingIde(folderName, async (selectingIde) => {
+    const opencode = await openOpencode(selectingIde);
+    const prompt = (chat, files) => opencode.askHost("prompt", { chat, files });
+    const follow = (ideCursor) => opencode.askHost("follow", { ideCursor });
+    try {
+      await runChecks({ ...selectingIde, ...opencode, prompt, follow });
+    } finally {
+      opencode.close();
+    }
+  });
+
+describe("ide-selection in OpenCode", { concurrency: true }, () => {
+  test("a prompt carries the selection once, as a file after its own files", async () => {
+    await withOpencode("opencode-once", async ({ filePath, select, prompt }) => {
+      const chat = opencodeChatOf("chat-1");
+      const ownFile = { uri: "file:///work/notes.md" };
+      await select();
+      const { prompt: sentPrompt } = await prompt(chat, [ownFile]);
+      assert.equal(sentPrompt.text, "explain this");
+      assert.deepEqual(sentPrompt.files[0], ownFile);
+      assert.deepEqual(readSelectionFile(sentPrompt.files[1]), { name: "Lines 3-5 of x.ts", text: selectedContextOf(filePath) });
+      assert.equal(sentPrompt.files.length, 2);
+      assert.equal((await prompt(chat)).prompt.files, undefined);
+      assert.equal((await prompt(opencodeChatOf("chat-2"))).prompt.files.length, 1);
+    });
+  });
+
+  test("a cursor in a file goes with the prompt too, as the file's path", async () => {
+    await withOpencode("opencode-open-file", async ({ filePath, select, prompt }) => {
+      await select(OPEN_FILE_PARAMS);
+      const { prompt: sentPrompt } = await prompt(opencodeChatOf("chat-1"));
+      assert.deepEqual(sentPrompt.files.map(readSelectionFile), [
+        {
+          name: "Cursor in x.ts",
+          text: `The user opened the file ${filePath} in the IDE. This may or may not be related to the current task.`,
+        },
+      ]);
+    });
+  });
+
+  test("a selection dismissed or sent stays so after OpenCode loads the plugin again", async () => {
+    await withOpencode("opencode-reload", async ({ askHost, select, prompt, follow }) => {
+      await select();
+      const { selection } = await follow("");
+      await askHost("dismiss", { chatId: "chat-1", selectionId: selection.selectionId });
+      await askHost("dismiss", { chatId: "", selectionId: selection.selectionId });
+      await prompt(opencodeChatOf("chat-2", { time: { created: Date.now() - 60_000 } }));
+      await askHost("reloadPlugin");
+      assert.deepEqual((await follow("")).usedChatIds, ["chat-1", "", "chat-2"]);
+      assert.equal((await prompt(opencodeChatOf("chat-1"))).prompt.files, undefined);
+      assert.equal((await prompt(opencodeChatOf("chat-3"))).prompt.files, undefined);
+    });
+  });
+
+  test("a dismissal the bridge didn't get is reported, so the label can come back", async () => {
+    await withOpencode("opencode-dismiss-lost", async ({ askHost, bridge, select, follow }) => {
+      await select();
+      const { selection } = await follow("");
+      stopBridgeProcess(bridge.bridgeAddress);
+      await waitFor(() => !isProcessAlive(bridge.bridgeAddress.processId), "the bridge to exit");
+      await assert.rejects(askHost("dismiss", { chatId: "chat-1", selectionId: selection.selectionId }));
+    });
+  });
+
+  test("a subagent's prompt leaves the selection to the person's chats", async () => {
+    await withOpencode("opencode-subagent", async ({ select, prompt }) => {
+      await select();
+      const { prompt: subagentPrompt, emittedEvents } = await prompt(opencodeChatOf("child-1", { parentID: "chat-1" }));
+      assert.equal(subagentPrompt.files, undefined);
+      assert.deepEqual(emittedEvents, []);
+      assert.equal((await prompt(opencodeChatOf("chat-1"))).prompt.files.length, 1);
+    });
+  });
+
+  test("a prompt goes through when the chat can't be read", async () => {
+    await withOpencode("opencode-unreadable", async ({ askHost }) => {
+      const { prompt: sentPrompt } = await askHost("prompt", { chat: { id: undefined } });
+      assert.equal(sentPrompt.text, "explain this");
+    });
+  });
+
+  test("the label's window hears each selection, and which chats already have it", async () => {
+    await withOpencode("opencode-follow", async ({ select, prompt, follow }) => {
+      await select();
+      const firstUpdate = await follow("");
+      assert.equal(firstUpdate.selection.label, "⧉ 3 lines selected · x.ts");
+      assert.deepEqual(firstUpdate.usedChatIds, []);
+      const { emittedEvents } = await prompt(opencodeChatOf("chat-1"));
+      assert.deepEqual(emittedEvents, [
+        { eventName: "selectionUsed", eventData: { chatId: "chat-1", selectionId: firstUpdate.selection.selectionId } },
+      ]);
+      assert.deepEqual((await follow("")).usedChatIds, ["chat-1"]);
+      const nextUpdate = follow(firstUpdate.ideCursor);
+      await select(OPEN_FILE_PARAMS);
+      const { selection, usedChatIds } = await nextUpdate;
+      assert.equal(selection.label, "⧉ In x.ts");
+      assert.deepEqual(usedChatIds, []);
+    });
+  });
+
+  test("a window that closes ends its wait at the bridge, and the next one is served", async () => {
+    await withOpencode("opencode-window-close", async ({ askHost, select, follow }) => {
+      await select();
+      const { ideCursor } = await follow("");
+      const waitingFollow = follow(ideCursor);
+      await sleep(100);
+      await askHost("abortFollows");
+      await assert.rejects(waitingFollow, /AbortError/);
+      assert.equal((await follow("")).selection.label, "⧉ 3 lines selected · x.ts");
+    });
+  });
+
+  test("a dismissed selection stays out of that chat alone, until the next selection", async () => {
+    await withOpencode("opencode-dismiss", async ({ askHost, select, prompt, follow }) => {
+      await select();
+      const { selection } = await follow("");
+      const selectionUse = { chatId: "chat-1", selectionId: selection.selectionId };
+      assert.deepEqual(await askHost("dismiss", selectionUse), {
+        emittedEvents: [{ eventName: "selectionUsed", eventData: selectionUse }],
+      });
+      assert.equal((await prompt(opencodeChatOf("chat-1"))).prompt.files, undefined);
+      assert.equal((await prompt(opencodeChatOf("chat-2"))).prompt.files.length, 1);
+      await select();
+      assert.equal((await prompt(opencodeChatOf("chat-1"))).prompt.files.length, 1);
+    });
+  });
+
+  test("a selection dismissed on the new-chat screen stays out of the chats started after it", async () => {
+    await withOpencode("opencode-draft", async ({ askHost, select, prompt, follow }) => {
+      const earlierChat = opencodeChatOf("chat-1", { time: { created: Date.now() - 60_000 } });
+      await select();
+      const { selection } = await follow("");
+      await askHost("dismiss", { chatId: "", selectionId: selection.selectionId });
+      assert.deepEqual((await follow("")).usedChatIds, [""]);
+      assert.equal((await prompt(opencodeChatOf("chat-2"))).prompt.files, undefined);
+      assert.equal((await prompt(earlierChat)).prompt.files.length, 1);
+    });
   });
 });

@@ -1,11 +1,9 @@
 import { expect, mock, test } from "claude-code/testing";
 
-import { ideSelectionContext, ideSelectionNote } from "../bridge/ide-selection-text.mjs";
+import { fileNameOf, ideSelectionContext, ideSelectionLabel, ideSelectionNote } from "../bridge/ide-selection-text.mjs";
 import {
-  fileNameOf,
   ideMentionFillText,
   ideMentionText,
-  ideSelectionLabel,
   isEnvDefinedFalsy,
   isEnvTruthy,
   isSameSelection,
@@ -504,6 +502,22 @@ test("an open file goes once too, with no line under the prompt", async ($, on) 
 
   expect(submittedPrompts[0].context).toEqual([ideSelectionContext(OPEN_FILE)]);
   expect(seededState.selectionNotes).toEqual({});
+});
+
+test("an open file goes once however the cursor moved in it before the prompt, also after a restart", async ($, on) => {
+  const seededState = seedIdeState(on, null);
+  const { submittedPrompts } = captureSubmittedPrompts(on);
+  const { ideName: _openFileIdeName, ...offeredOpenFile } = OPEN_FILE;
+  const bridge = answerBridge(on, [
+    ideUpdateOf({ selection: offeredOpenFile }),
+    ideUpdateOf({ ideCursor: "link-1:2", selection: { ...offeredOpenFile, selectionId: "link-1:2" } }),
+  ]);
+  await startDesktopSession($, bridge);
+
+  await submitTypedPrompt($, "hello", "row-1");
+
+  expect(submittedPrompts[0].context).toEqual([ideSelectionContext(OPEN_FILE)]);
+  expect(seededState.usedSelectionId).toBe("link-1:2");
 });
 
 test("with attachments turned off, a prompt gets no selection and uses it up, as in the CLI", async ($, on) => {

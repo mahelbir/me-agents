@@ -7,8 +7,8 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { readBridgeAddress } from "./ide-selection-bridge-client.mjs";
-import { BRIDGE_HOLD_MS, BRIDGE_TOKEN_HEADER, SELECTION_CHARACTER_LIMIT } from "./ide-selection-bridge-contract.mjs";
+import { BRIDGE_ENV_FILE_PREFIX, readBridgeAddress } from "./ide-selection-bridge-client.mjs";
+import { BRIDGE_HOLD_MS, BRIDGE_TOKEN_HEADER, DRAFT_CHAT_ID, SELECTION_CHARACTER_LIMIT } from "./ide-selection-bridge-contract.mjs";
 
 const IDE_LOCK_FOLDER = join((process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude")).normalize("NFC"), "ide");
 const IDE_HOST = process.env.CLAUDE_CODE_IDE_HOST_OVERRIDE || "127.0.0.1";
@@ -28,7 +28,6 @@ const BRIDGE_IDLE_LIMIT_MS = Number.parseInt(process.env.IDE_SELECTION_BRIDGE_ID
 const BRIDGE_OWNER_CHECK_DELAY_MS = 2000;
 const BRIDGE_FOLDER_SCAN_DELAY_MS = 100;
 const BRIDGE_CONNECTIONS_CHECK_MS = 60 * 60 * 1000;
-const BRIDGE_ADDRESS_FILE_NAME = /^bridge-[0-9a-f]+\.json$/;
 const SOCKET_PATH_BYTE_LIMIT = 100;
 const [, , engineVersion, bridgeAddressPath = ""] = process.argv;
 if (!isAbsolute(bridgeAddressPath)) {
@@ -40,7 +39,7 @@ const bridgeSocketPath = `${bridgeAddressPath.replace(/\.json$/, "")}-${process.
 const isBridgeSocketUsable = process.platform !== "win32" && Buffer.byteLength(bridgeSocketPath) <= SOCKET_PATH_BYTE_LIMIT;
 const ideLinks = new Map();
 const waitingChats = new Set();
-const usedSelectionIds = new Map();
+const followedLockFileNames = new Set();
 let ideLinkCount = 0;
 let ideLockWatcher = null;
 let ideLockScanTimer = null;
@@ -108,11 +107,13 @@ const findIdeLink = (chat) => {
 
 const ideNameOf = (ideLink) => ideLink.ideLock.ideName ?? "IDE";
 
+const selectionIdOf = (ideLink) => `${ideLink.linkId}:${ideLink.selectionRevision}`;
+
 const chatSelectionOf = (ideLink, sessionFolder) =>
   ideLink?.selection
     ? {
         ...ideLink.selection,
-        selectionId: `${ideLink.linkId}:${ideLink.selectionRevision}`,
+        selectionId: selectionIdOf(ideLink),
         displayPath: relativePathOf(sessionFolder, ideLink.selection.filePath),
       }
     : null;
@@ -121,12 +122,17 @@ const takeSelection = ({ sessionFolder, chatId, answerDeadline }) => {
   const ideLink = findIdeLink({ sessionFolder, isValidCheckSkipped: false });
   const selection = ideLink?.isInitialized ? chatSelectionOf(ideLink, sessionFolder) : null;
   const isChatGone = Date.now() > answerDeadline;
-  if (!selection || isChatGone || usedSelectionIds.get(chatId) === selection.selectionId) {
+  if (!selection || isChatGone || ideLink.selectionUseTimes.has(chatId)) {
     return null;
   }
-  usedSelectionIds.set(chatId, selection.selectionId);
-  return { ...selection, ideName: ideNameOf(ideLink) };
+  ideLink.selectionUseTimes.set(chatId, Date.now());
+  return { ...selection, ideName: ideNameOf(ideLink), draftUsedAt: ideLink.selectionUseTimes.get(DRAFT_CHAT_ID) ?? null };
 };
+
+const markSelectionUsed = ({ chatId, selectionId }) =>
+  [...ideLinks.values()]
+    .find((ideLink) => selectionIdOf(ideLink) === selectionId)
+    ?.selectionUseTimes.set(chatId, Date.now());
 
 const ideUpdateFor = (chat) => {
   const ideLink = findIdeLink(chat);
@@ -146,7 +152,9 @@ const ideUpdateFor = (chat) => {
   return {
     ideCursor: `${linkId}:${ideRevision}`,
     ideName: ideLink ? ideNameOf(ideLink) : null,
-    ...(isSelectionNew ? { selection: chatSelectionOf(ideLink, chat.sessionFolder) } : {}),
+    ...(isSelectionNew
+      ? { selection: chatSelectionOf(ideLink, chat.sessionFolder), usedChatIds: [...(ideLink?.selectionUseTimes.keys() ?? [])] }
+      : {}),
     mentions: newMentions.map(({ filePath, lineStart, lineEnd }) => ({
       filePath: relativePathOf(chat.sessionFolder, filePath),
       lineStart,
@@ -209,6 +217,7 @@ const queueSelection = (ideLink, selection) => {
   ideLink.selectionTimer ??= setTimeout(() => {
     ideLink.selectionTimer = null;
     ideLink.selection = ideLink.queuedSelection;
+    ideLink.selectionUseTimes = new Map();
     ideLink.ideRevision += 1;
     ideLink.selectionRevision = ideLink.ideRevision;
     answerWaitingChats();
@@ -285,6 +294,7 @@ const connectIde = (lockFileName, ideLock, isFirstTry) =>
       ideRevision: 0,
       selection: null,
       selectionRevision: 0,
+      selectionUseTimes: new Map(),
       queuedSelection: null,
       selectionTimer: null,
       mentions: [],
@@ -330,6 +340,7 @@ const connectIde = (lockFileName, ideLock, isFirstTry) =>
   });
 
 const followIde = async (lockFileName, firstIdeLock) => {
+  followedLockFileNames.add(lockFileName);
   let ideLock = firstIdeLock;
   let isFirstTry = true;
   let reconnectDelayMs = IDE_RECONNECT_MIN_DELAY_MS;
@@ -344,6 +355,7 @@ const followIde = async (lockFileName, firstIdeLock) => {
     ideLock = await readIdeLock(lockFileName);
   }
   ideLinks.delete(lockFileName);
+  followedLockFileNames.delete(lockFileName);
 };
 
 const watchIdeLocks = () => {
@@ -360,10 +372,10 @@ const scanIdeLocks = async () => {
   await mkdir(IDE_LOCK_FOLDER, { recursive: true }).catch(() => {});
   ideLockWatcher ??= watchIdeLocks();
   const lockFileNames = await readdir(IDE_LOCK_FOLDER).catch(() => []);
-  const newLockFileNames = lockFileNames.filter((name) => name.endsWith(".lock") && !ideLinks.has(name));
+  const newLockFileNames = lockFileNames.filter((name) => name.endsWith(".lock") && !followedLockFileNames.has(name));
   const newIdeLocks = await Promise.all(newLockFileNames.map(readIdeLock));
   newLockFileNames.forEach((lockFileName, lockIndex) => {
-    if (newIdeLocks[lockIndex] && !ideLinks.has(lockFileName)) {
+    if (newIdeLocks[lockIndex] && !followedLockFileNames.has(lockFileName)) {
       void followIde(lockFileName, newIdeLocks[lockIndex]);
     }
   });
@@ -395,7 +407,9 @@ const updateBridgeIdleTimer = () => {
 
 const readNewestAddress = async () => {
   const bridgeFolder = dirname(bridgeAddressPath);
-  const addressFileNames = (await readdir(bridgeFolder)).filter((fileName) => BRIDGE_ADDRESS_FILE_NAME.test(fileName));
+  const addressFileNames = (await readdir(bridgeFolder)).filter(
+    (fileName) => fileName.startsWith(BRIDGE_ENV_FILE_PREFIX) && fileName.endsWith(".json"),
+  );
   const recordedAddresses = await Promise.all(
     addressFileNames.map(async (addressFileName) => {
       const addressPath = join(bridgeFolder, addressFileName);
@@ -450,16 +464,24 @@ const holdChat = (chat) => {
 };
 
 const bridgeServer = createServer({ connectionsCheckingInterval: BRIDGE_CONNECTIONS_CHECK_MS }, (bridgeRequest, response) => {
+  if (bridgeRequest.headers[BRIDGE_TOKEN_HEADER] !== bridgeToken) {
+    response.writeHead(401).end();
+    return;
+  }
   const requestUrl = new URL(bridgeRequest.url, "http://ide-selection");
-  const isTokenRight = bridgeRequest.headers[BRIDGE_TOKEN_HEADER] === bridgeToken;
-  if (!isTokenRight || !["/ide", "/selection"].includes(requestUrl.pathname)) {
-    response.writeHead(!isTokenRight ? 401 : requestUrl.pathname === "/ping" ? 200 : 404).end();
+  if (!["/ide", "/selection", "/use"].includes(requestUrl.pathname)) {
+    response.writeHead(requestUrl.pathname === "/ping" ? 200 : 404).end();
     return;
   }
   const sessionFolder = (requestUrl.searchParams.get("folder") ?? "").normalize("NFC");
+  const chatId = requestUrl.searchParams.get("chat") ?? "";
+  if (requestUrl.pathname === "/use") {
+    markSelectionUsed({ chatId, selectionId: requestUrl.searchParams.get("selection") });
+    answerRequest(response, null);
+    return;
+  }
   if (requestUrl.pathname === "/selection") {
     updateBridgeIdleTimer();
-    const chatId = requestUrl.searchParams.get("chat") ?? "";
     const answerDeadline = Number(requestUrl.searchParams.get("deadline"));
     answerRequest(response, takeSelection({ sessionFolder, chatId, answerDeadline }));
     return;

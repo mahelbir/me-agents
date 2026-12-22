@@ -1,0 +1,6 @@
+id = "ide-selection"
+name = "IDE Selection"
+version = "1.3.0"
+contract = "1.15"
+description = "Shows the code you select in your IDE above the prompt box, before it goes with your next prompt."
+capabilities = ["server-write"]
