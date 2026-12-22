@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { fetchBundledCaFirst } from './fetch.mjs';
 import { skillDataDirectory } from './skill-data.mjs';
 import { cleanIgnoreLines } from './lines.mjs';
 
@@ -11,7 +12,7 @@ const variantKeyPattern = /^(.+?)\+[a-z]+$/;
 export async function fetchGithubTemplates() {
   let response;
   try {
-    response = await fetch(githubTemplatesUrl, { signal: AbortSignal.timeout(30_000) });
+    response = await fetchBundledCaFirst(githubTemplatesUrl, { signal: AbortSignal.timeout(30_000) });
   } catch (error) {
     throw new Error(`github/gitignore download failed: ${error.message}`);
   }

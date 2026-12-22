@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { fetchBundledCaFirst } from './fetch.mjs';
 
 const localExitCode = 1;
 const remoteExitCode = 2;
@@ -84,7 +85,7 @@ function parseReplyJson(replyText) {
 
 async function fetchStreamshare(requestUrl, requestInit) {
   try {
-    return await fetch(requestUrl, { ...requestInit, signal: AbortSignal.timeout(requestTimeoutMs) });
+    return await fetchBundledCaFirst(requestUrl, { ...requestInit, signal: AbortSignal.timeout(requestTimeoutMs) });
   } catch (error) {
     throw new CliError(`streamshare unreachable: ${error.cause?.message ?? error.message}`, remoteExitCode);
   }

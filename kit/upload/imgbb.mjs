@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { fetchBundledCaFirst } from './fetch.mjs';
 
 const localExitCode = 1;
 const remoteExitCode = 2;
@@ -124,7 +125,7 @@ function parseReplyJson(replyText) {
 
 async function fetchImgbb(requestUrl, requestInit, timeoutMs) {
   try {
-    return await fetch(requestUrl, {
+    return await fetchBundledCaFirst(requestUrl, {
       ...requestInit,
       headers: { 'User-Agent': browserUserAgent, ...requestInit.headers },
       signal: AbortSignal.timeout(timeoutMs),
