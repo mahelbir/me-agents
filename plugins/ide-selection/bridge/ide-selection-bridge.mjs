@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { rmSync, watch } from "node:fs";
+import { existsSync, rmSync, watch } from "node:fs";
 import { link, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { BRIDGE_ENV_FILE_PREFIX, readBridgeAddress } from "./ide-selection-bridge-client.mjs";
+import { BRIDGE_ENV_FILE_PREFIX, BRIDGE_PATH, readBridgeAddress } from "./ide-selection-bridge-client.mjs";
 import { BRIDGE_HOLD_MS, BRIDGE_TOKEN_HEADER, DRAFT_CHAT_ID, SELECTION_CHARACTER_LIMIT } from "./ide-selection-bridge-contract.mjs";
 
 const IDE_LOCK_FOLDER = join((process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude")).normalize("NFC"), "ide");
@@ -18,6 +18,7 @@ const IDE_RECONNECT_MIN_DELAY_MS = 3000;
 const IDE_RECONNECT_MAX_DELAY_MS = 30000;
 const IDE_STABLE_CONNECTION_MS = 10000;
 const IDE_SELECTION_BATCH_MS = 100;
+const IDE_CURSOR_BATCH_MS = 1500;
 const IDE_FIRST_TRY_LIMIT_MS = 1000;
 const IDE_LOCK_SCAN_DELAY_MS = 100;
 const IDE_MENTION_LIMIT = 10;
@@ -45,7 +46,7 @@ let ideLockWatcher = null;
 let ideLockScanTimer = null;
 let bridgeIdleTimer = null;
 let bridgeFolderScanTimer = null;
-let isNewestBridge = true;
+let isBridgeCurrent = true;
 const ideClientInfo = {
   name: "claude-code",
   title: "Claude Code",
@@ -212,16 +213,30 @@ const toMention = (mentionParams) => {
 
 const sendIdeMessage = (ideSocket, ideMessage) => ideSocket.send(JSON.stringify({ jsonrpc: "2.0", ...ideMessage }));
 
+const applyQueuedSelection = (ideLink) => {
+  ideLink.selectionTimer = null;
+  ideLink.selection = ideLink.queuedSelection;
+  ideLink.selectionUseTimes = new Map();
+  ideLink.ideRevision += 1;
+  ideLink.selectionRevision = ideLink.ideRevision;
+  answerWaitingChats();
+};
+
+const isCursorMoveInFile = (selection, nextSelection) =>
+  Boolean(selection?.isEmpty && nextSelection?.isEmpty) && selection.filePath === nextSelection.filePath;
+
 const queueSelection = (ideLink, selection) => {
+  const batchMs = isCursorMoveInFile(ideLink.selection, selection) ? IDE_CURSOR_BATCH_MS : IDE_SELECTION_BATCH_MS;
+  const isTimerLate = ideLink.selectionTimer !== null && ideLink.selectionBatchMs > batchMs;
   ideLink.queuedSelection = selection;
-  ideLink.selectionTimer ??= setTimeout(() => {
+  if (isTimerLate) {
+    clearTimeout(ideLink.selectionTimer);
     ideLink.selectionTimer = null;
-    ideLink.selection = ideLink.queuedSelection;
-    ideLink.selectionUseTimes = new Map();
-    ideLink.ideRevision += 1;
-    ideLink.selectionRevision = ideLink.ideRevision;
-    answerWaitingChats();
-  }, IDE_SELECTION_BATCH_MS);
+  }
+  if (ideLink.selectionTimer === null) {
+    ideLink.selectionBatchMs = batchMs;
+    ideLink.selectionTimer = setTimeout(applyQueuedSelection, batchMs, ideLink);
+  }
 };
 
 const addMention = (ideLink, mention) => {
@@ -297,6 +312,7 @@ const connectIde = (lockFileName, ideLock, isFirstTry) =>
       selectionUseTimes: new Map(),
       queuedSelection: null,
       selectionTimer: null,
+      selectionBatchMs: 0,
       mentions: [],
     };
     ideLinks.set(lockFileName, ideLink);
@@ -398,7 +414,7 @@ const exitBridge = async () => {
 };
 
 const isBridgeInUse = () =>
-  waitingChats.size > 0 || (isNewestBridge && [...ideLinks.values()].some((ideLink) => ideLink.isInitialized));
+  waitingChats.size > 0 || (isBridgeCurrent &&[...ideLinks.values()].some((ideLink) => ideLink.isInitialized));
 
 const updateBridgeIdleTimer = () => {
   clearTimeout(bridgeIdleTimer);
@@ -421,10 +437,10 @@ const readNewestAddress = async () => {
 };
 
 const scanBridgeFolder = async () => {
-  const wasNewestBridge = isNewestBridge;
+  const wasBridgeCurrent = isBridgeCurrent;
   const newestAddress = await readNewestAddress().catch(() => null);
-  isNewestBridge = newestAddress?.processId === process.pid;
-  if (isNewestBridge !== wasNewestBridge) {
+  isBridgeCurrent = newestAddress?.processId === process.pid && existsSync(BRIDGE_PATH);
+  if (isBridgeCurrent !== wasBridgeCurrent) {
     updateBridgeIdleTimer();
   }
 };
@@ -436,9 +452,9 @@ const queueBridgeFolderScan = () => {
   }, BRIDGE_FOLDER_SCAN_DELAY_MS);
 };
 
-const watchBridgeFolder = () => {
+const watchBridgeFolder = (folder) => {
   try {
-    watch(dirname(bridgeAddressPath), queueBridgeFolderScan).on("error", () => {});
+    watch(folder, queueBridgeFolderScan).on("error", queueBridgeFolderScan);
   } catch {
     return;
   }
@@ -518,7 +534,7 @@ const recordBridgeAddress = async () => {
   if (recordedAddress?.processId !== process.pid) {
     await exitBridge();
   }
-  watchBridgeFolder();
+  [dirname(bridgeAddressPath), dirname(BRIDGE_PATH)].forEach(watchBridgeFolder);
   queueBridgeFolderScan();
 };
 

@@ -7,6 +7,7 @@ import {
   isEnvDefinedFalsy,
   isEnvTruthy,
   isSameSelection,
+  queuedPromptTimesOf,
 } from "../hooks/ide-selection";
 import type { IdeUpdate, PendingSelection } from "../types";
 
@@ -149,6 +150,14 @@ test("ideMentionFillText: a space before the mention when the character before t
 });
 
 const { ideName: _selectionIdeName, ...OFFERED_SELECTION } = SELECTION;
+const CHAT_STARTED_AT = Date.parse("2026-12-23T10:00:00.000Z");
+
+const queueRowOf = (operation: string, secondsIntoChat: number, content?: string) => ({
+  type: "queue-operation",
+  operation,
+  timestamp: new Date(CHAT_STARTED_AT + secondsIntoChat * 1000).toISOString(),
+  ...(content === undefined ? {} : { content }),
+});
 
 const ideUpdateOf = (ideUpdate: Partial<IdeUpdate>): IdeUpdate => ({
   ideCursor: "link-1:1",
@@ -157,9 +166,10 @@ const ideUpdateOf = (ideUpdate: Partial<IdeUpdate>): IdeUpdate => ({
   ...ideUpdate,
 });
 
-const answerBridge = (on: any, ideUpdates: (IdeUpdate | "unreachable")[]) => {
+const answerBridge = (on: any, ideUpdates: (IdeUpdate | Promise<IdeUpdate> | "unreachable")[]) => {
   const bridge = {
-    clock: mock.clock(on),
+    clock: mock.clock(on, { now: CHAT_STARTED_AT }),
+    isStarterHung: false,
     surfaces: ["desktop"] as string[],
     starterRuns: [] as any[],
     pollRequests: [] as { sessionFolder: string | null; ideCursor: string | null; token: string; socketPath: string }[],
@@ -176,12 +186,17 @@ const answerBridge = (on: any, ideUpdates: (IdeUpdate | "unreachable")[]) => {
     bridge.toasts.push(e.text);
     return { value: undefined };
   });
-  on("process.run", (_$: any, e: any) => {
+  on("process.spawn", async function* (_$: any, e: any, next: any) {
     bridge.starterRuns.push(e);
+    if (bridge.isStarterHung) {
+      await new Promise((resolve) => next.signal.addEventListener("abort", resolve));
+      return { value: { code: null, signal: "SIGTERM" } };
+    }
     const bridgeAddress = { processId: 7, url: "http://ide-selection", socketPath: "/data/bridge.sock", token: "secret" };
-    return { value: { exitCode: 0, stdout: JSON.stringify(bridgeAddress), stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
+    yield { stream: "stdout", text: JSON.stringify(bridgeAddress) };
+    return { value: { code: 0, signal: null } };
   });
-  on("http.fetch", (_$: any, e: any) => {
+  on("http.fetch", async (_$: any, e: any) => {
     const pollUrl = new URL(e.url);
     bridge.pollRequests.push({
       sessionFolder: pollUrl.searchParams.get("folder"),
@@ -189,7 +204,7 @@ const answerBridge = (on: any, ideUpdates: (IdeUpdate | "unreachable")[]) => {
       token: e.init.headers["x-ide-selection-token"],
       socketPath: e.init.socketPath,
     });
-    const ideUpdate = ideUpdates.shift();
+    const ideUpdate = await ideUpdates.shift();
     if (ideUpdate === "unreachable") {
       return { deny: "the bridge is gone" };
     }
@@ -213,7 +228,7 @@ test("a new chat asks the bridge for its folder's IDE and shows what was selecte
   await startDesktopSession($, bridge);
 
   expect(bridge.starterRuns).toHaveLength(1);
-  expect(bridge.starterRuns[0].init.env).toEqual({ NODE_USE_SYSTEM_CA: "0" });
+  expect(bridge.starterRuns[0].env).toEqual({ NODE_USE_SYSTEM_CA: "0" });
   expect(bridge.pollRequests).toEqual([
     { sessionFolder: "/work/app", ideCursor: "", token: "secret", socketPath: "/data/bridge.sock" },
     { sessionFolder: "/work/app", ideCursor: "link-1:1", token: "secret", socketPath: "/data/bridge.sock" },
@@ -339,6 +354,37 @@ test("a bridge that goes away is started again, and the selection stays", async 
   expect(seededState.pendingSelection).toEqual(SELECTION);
 });
 
+test("a bridge starter that hangs is given up and started again", async ($, on) => {
+  seedIdeState(on, null);
+  mock.env(on, {});
+  const bridge = answerBridge(on, []);
+  bridge.isStarterHung = true;
+  await startDesktopSession($, bridge);
+  expect(bridge.starterRuns).toHaveLength(1);
+
+  await bridge.clock.advance(15 * 1000);
+  await bridge.clock.advance(1000);
+
+  expect(bridge.starterRuns).toHaveLength(2);
+});
+
+test("queuedPromptTimesOf: the prompts still waiting, notices left out", () => {
+  const promptTimes = (...secondsIntoChat: number[]) => secondsIntoChat.map((seconds) => CHAT_STARTED_AT + seconds * 1000);
+  expect(queuedPromptTimesOf([])).toEqual([]);
+  expect(queuedPromptTimesOf([queueRowOf("enqueue", 1), queueRowOf("dequeue", 1), queueRowOf("enqueue", 2), queueRowOf("enqueue", 3)])).toEqual(
+    promptTimes(2, 3),
+  );
+  expect(
+    queuedPromptTimesOf([
+      queueRowOf("enqueue", 1),
+      queueRowOf("enqueue", 2, "an agent finished"),
+      queueRowOf("remove", 3, "an agent finished"),
+    ]),
+  ).toEqual(promptTimes(1));
+  expect(queuedPromptTimesOf([queueRowOf("enqueue", 1), queueRowOf("remove", 2, "the prompt's text")])).toEqual([]);
+  expect(queuedPromptTimesOf([queueRowOf("enqueue", 1), queueRowOf("popAll", 2), queueRowOf("enqueue", 3)])).toEqual(promptTimes(3));
+});
+
 test("the band names the pending selection in the desktop app and stays out of the terminal", async ($, on) => {
   seedIdeState(on, SELECTION);
 
@@ -460,6 +506,114 @@ const mountUserMessage = ($: any, surface: "desktop" | "terminal", requestId: st
 const selectionNoteOf = async (userMessage: any) => (await userMessage.find({ type: "Text", text: /Selected/ }))?.text;
 
 const COMPOSER_ORIGIN = { kind: "composer" } as const;
+
+const LATER_SELECTION = { ...OFFERED_SELECTION, selectionId: "link-1:2", text: "const later = true;", lineStart: 40, lineEnd: 40 };
+
+const answerTranscript = (on: any, queueRows: ReturnType<typeof queueRowOf>[]) => {
+  const transcriptText = () => queueRows.map((queueRow) => `${JSON.stringify(queueRow)}\n`).join("");
+  on("session.info", () => ({ value: { transcriptPath: "/chats/chat-1.jsonl" } }));
+  on("fs.stat", () => ({ value: { size: transcriptText().length, mtimeMs: 0, isFile: true, isDirectory: false } }));
+  on("fs.read", () => ({ value: transcriptText() }));
+};
+
+const startSelectingTwice = async ($: any, on: any, queueRows: ReturnType<typeof queueRowOf>[]) => {
+  seedIdeState(on, null);
+  const { submittedPrompts } = captureSubmittedPrompts(on);
+  answerTranscript(on, queueRows);
+  let selectLater = (_ideUpdate: IdeUpdate) => {};
+  const laterUpdate = new Promise<IdeUpdate>((resolve) => {
+    selectLater = resolve;
+  });
+  const bridge = answerBridge(on, [ideUpdateOf({ selection: OFFERED_SELECTION }), laterUpdate]);
+  await startDesktopSession($, bridge);
+  await bridge.clock.advance(20 * 1000);
+  selectLater(ideUpdateOf({ ideCursor: "link-1:2", selection: LATER_SELECTION }));
+  await bridge.clock.settle();
+  await bridge.clock.advance(10 * 1000);
+  return submittedPrompts;
+};
+
+const contextsOf = (submittedPrompts: any[]) => submittedPrompts.map((prompt) => prompt.context ?? []);
+
+test("a prompt that waited while Claude worked gets what was selected when it was sent", async ($, on) => {
+  const queueRows = [queueRowOf("enqueue", 10), queueRowOf("enqueue", 25)];
+  const submittedPrompts = await startSelectingTwice($, on, queueRows);
+
+  await $.prompt.submit({ text: "about the first", wait: false, turnId: "turn-1", origin: COMPOSER_ORIGIN });
+  await $.prompt.submit({ text: "about the second", wait: false, turnId: "turn-1", origin: COMPOSER_ORIGIN });
+
+  expect(contextsOf(submittedPrompts)).toEqual([[ideSelectionContext(SELECTION)], [ideSelectionContext(LATER_SELECTION as any)]]);
+});
+
+test("waiting prompts sent as one get what was selected at the last of them", async ($, on) => {
+  const submittedPrompts = await startSelectingTwice($, on, [queueRowOf("enqueue", 10), queueRowOf("enqueue", 25)]);
+
+  await $.prompt.submit({ text: "about the first\n\nabout the second", wait: false, origin: COMPOSER_ORIGIN });
+
+  expect(contextsOf(submittedPrompts)).toEqual([[ideSelectionContext(LATER_SELECTION as any)]]);
+});
+
+test("a prompt that did not wait gets the latest selection, and one with an unreadable transcript too", async ($, on) => {
+  const queueRows = [queueRowOf("enqueue", 10), queueRowOf("dequeue", 10)];
+  const submittedPrompts = await startSelectingTwice($, on, queueRows);
+
+  await $.prompt.submit({ text: "about the second", wait: false, origin: COMPOSER_ORIGIN });
+
+  expect(contextsOf(submittedPrompts)).toEqual([[ideSelectionContext(LATER_SELECTION as any)]]);
+});
+
+test("a selection made after a waiting prompt was sent stays for the next one", async ($, on) => {
+  const queueRows = [queueRowOf("enqueue", 10)];
+  const submittedPrompts = await startSelectingTwice($, on, queueRows);
+
+  await $.prompt.submit({ text: "about the first", wait: false, turnId: "turn-1", origin: COMPOSER_ORIGIN });
+  queueRows.push(queueRowOf("remove", 30, "about the first"));
+  await $.prompt.submit({ text: "about the second", wait: false, origin: COMPOSER_ORIGIN });
+  await $.prompt.submit({ text: "about nothing", wait: false, origin: COMPOSER_ORIGIN });
+
+  expect(contextsOf(submittedPrompts)).toEqual([
+    [ideSelectionContext(SELECTION)],
+    [ideSelectionContext(LATER_SELECTION as any)],
+    [],
+  ]);
+});
+
+test("a new chat's first prompt waits a moment for the IDE's answer, later ones don't", async ($, on) => {
+  seedIdeState(on, null);
+  const { submittedPrompts } = captureSubmittedPrompts(on);
+  let answerFirst = (_ideUpdate: IdeUpdate) => {};
+  const bridge = answerBridge(on, [
+    new Promise<IdeUpdate>((resolve) => {
+      answerFirst = resolve;
+    }),
+  ]);
+  await startDesktopSession($, bridge);
+
+  const firstSubmit = $.prompt.submit({ text: "hello", wait: false, origin: COMPOSER_ORIGIN });
+  await bridge.clock.settle();
+  expect(submittedPrompts).toHaveLength(0);
+  answerFirst(ideUpdateOf({ selection: OFFERED_SELECTION }));
+  await firstSubmit;
+
+  expect(contextsOf(submittedPrompts)).toEqual([[ideSelectionContext(SELECTION)]]);
+});
+
+test("a bridge that does not answer holds only the first prompt, for 300 ms", async ($, on) => {
+  seedIdeState(on, null);
+  const { submittedPrompts } = captureSubmittedPrompts(on);
+  const bridge = answerBridge(on, []);
+  bridge.isStarterHung = true;
+  await startDesktopSession($, bridge);
+
+  const firstSubmit = $.prompt.submit({ text: "hello", wait: false, origin: COMPOSER_ORIGIN });
+  await bridge.clock.advance(299);
+  expect(submittedPrompts).toHaveLength(0);
+  await bridge.clock.advance(1);
+  await firstSubmit;
+  await $.prompt.submit({ text: "and again", wait: false, origin: COMPOSER_ORIGIN });
+
+  expect(contextsOf(submittedPrompts)).toEqual([[], []]);
+});
 
 test("the next prompt the person types gets the selection once, its text unchanged", async ($, on) => {
   const seededState = seedIdeState(on, SELECTION);

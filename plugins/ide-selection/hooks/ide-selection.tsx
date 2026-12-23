@@ -18,8 +18,19 @@ import { ideSelectionContext, ideSelectionLabel, ideSelectionNote } from "../bri
 import type { IdeMention, IdeSelection, IdeUpdate, PendingSelection } from "../types";
 
 type BridgeAddress = { url: string; socketPath: string | null; token: string };
-type BridgeLink = { sessionFolder: string; isValidCheckSkipped: boolean; ideName: string | null; isStopped: boolean };
+type BridgeLink = {
+  sessionFolder: string;
+  isValidCheckSkipped: boolean;
+  ideName: string | null;
+  isStopped: boolean;
+  hasAnswered: boolean;
+  firstAnswer: Promise<void>;
+  resolveFirstAnswer: () => void;
+  isFirstAnswerAwaited: boolean;
+};
 type SelectionNoteDraft = { promptText: string; commandName: string | null; noteText: string };
+type SelectionOffer = { selection: PendingSelection | null; offeredAt: number; isUsed: boolean };
+type QueueRow = { operation: string; timestamp: string; content?: string };
 
 const pendingSelection = atom({ plugin: "ide-selection", key: "pendingSelection" } as const, null);
 const usedSelectionId = atom({ plugin: "ide-selection", key: "usedSelectionId" } as const, null);
@@ -29,6 +40,10 @@ const PERSON_ORIGIN_KINDS: ReadonlySet<PromptOrigin["kind"]> = new Set(["compose
 const NATIVE_IDE_SURFACES: ReadonlySet<RenderSurface> = new Set(["terminal", "vscode"]);
 const BRIDGE_RETRY_MIN_DELAY_MS = 1000;
 const BRIDGE_RETRY_MAX_DELAY_MS = 60 * 1000;
+const BRIDGE_START_LIMIT_MS = 15 * 1000;
+const BRIDGE_FIRST_ANSWER_LIMIT_MS = 300;
+const SELECTION_OFFER_LIMIT = 100;
+const TRANSCRIPT_TAIL_BYTES = 512 * 1024;
 const ENV_TRUTHY_VALUES: ReadonlySet<string> = new Set(["1", "true", "yes", "on"]);
 const ENV_FALSY_VALUES: ReadonlySet<string> = new Set(["0", "false", "no", "off"]);
 const IDE_STATUS_TOAST_KEY = "ide-status";
@@ -37,7 +52,8 @@ const T3_CODE_ENTRYPOINT = "t3-code";
 let bridgeLink: BridgeLink | null = null;
 let bridgeQueue: Promise<void> = Promise.resolve();
 let selectionNoteDraft: SelectionNoteDraft | null = null;
-let cursorMove: { pendingId: string; latestId: string } | null = null;
+let selectionOffers: SelectionOffer[] = [];
+let promptSentThrough = 0;
 
 const envFlagOf = (envValue: string | undefined) => envValue?.trim().toLowerCase() ?? "";
 
@@ -90,27 +106,105 @@ const isNotedRow = (promptRow: SessionAppendInput["message"], { promptText, comm
     : promptRowText.includes(`<command-name>/${commandName}</command-name>`);
 };
 
-const usePendingSelection = async ($: EngineInterface, selection: PendingSelection | null) => {
+const useSelection = async ($: EngineInterface, selection: PendingSelection | null) => {
   if (!selection) {
     return;
   }
-  await rememberUsedSelection($, cursorMove?.pendingId === selection.selectionId ? cursorMove.latestId : selection.selectionId);
-  await update($, pendingSelection, (latestSelection) =>
-    latestSelection?.selectionId === selection.selectionId ? null : latestSelection,
-  );
+  const usedOffer = selectionOffers.find((offer) => offer.selection?.selectionId === selection.selectionId);
+  if (usedOffer) {
+    usedOffer.isUsed = true;
+  }
+  await rememberUsedSelection($, selection.selectionId);
+  await update($, pendingSelection, (latestSelection) => {
+    const isLatestUsed = usedOffer
+      ? usedOffer === selectionOffers.at(-1)
+      : latestSelection?.selectionId === selection.selectionId;
+    return isLatestUsed ? null : latestSelection;
+  });
 };
 
-const offerSelection = async ($: EngineInterface, selection: PendingSelection | null) => {
+const useLatestSelection = async ($: EngineInterface) => {
+  const latestOffer = selectionOffers.at(-1);
+  const latestSelection = latestOffer ? latestOffer.selection : await read($, pendingSelection);
+  await useSelection($, latestOffer?.isUsed ? null : latestSelection);
+};
+
+const offerSelection = async ($: EngineInterface, selection: PendingSelection | null, offeredAt: number) => {
   if (selection && selection.selectionId === (await read($, usedSelectionId))) {
     return;
   }
-  const shownSelection = await read($, pendingSelection);
-  const isRedrawNeedless = isSameSelection(shownSelection, selection) && (selection?.isEmpty ?? true);
+  const isRedrawNeedless =
+    isSameSelection(await read($, pendingSelection), selection) && (selection?.isEmpty ?? true);
+  const latestOffer = selectionOffers.at(-1);
+  if (isRedrawNeedless && latestOffer && !latestOffer.isUsed) {
+    latestOffer.selection = selection;
+    return;
+  }
+  selectionOffers = [...selectionOffers, { selection, offeredAt, isUsed: false }].slice(-SELECTION_OFFER_LIMIT);
   if (!isRedrawNeedless) {
     await update($, pendingSelection, () => selection);
-  } else if (shownSelection && selection) {
-    cursorMove = { pendingId: shownSelection.selectionId, latestId: selection.selectionId };
   }
+};
+
+export const queuedPromptTimesOf = (queueRows: QueueRow[]) => {
+  const noticeTexts = new Set(
+    queueRows.flatMap(({ operation, content }) => (operation === "enqueue" && content ? [content] : [])),
+  );
+  return queueRows.reduce<number[]>((promptTimes, { operation, content, timestamp }) => {
+    if (operation === "popAll") {
+      return [];
+    }
+    if (content !== undefined && noticeTexts.has(content)) {
+      return promptTimes;
+    }
+    return operation === "enqueue" ? [...promptTimes, Date.parse(timestamp)] : promptTimes.slice(1);
+  }, []);
+};
+
+const readQueuedPromptTimes = async ($: EngineInterface) => {
+  const { transcriptPath } = await $.session.info();
+  const { size: transcriptBytes } = await $.fs.stat(transcriptPath);
+  const transcriptTail = await $.fs.read(transcriptPath, {
+    offset: Math.max(0, transcriptBytes - TRANSCRIPT_TAIL_BYTES),
+    length: TRANSCRIPT_TAIL_BYTES,
+  });
+  const queueRows: QueueRow[] = transcriptTail
+    .split("\n")
+    .filter((transcriptLine) => transcriptLine.startsWith("{") && transcriptLine.includes('"queue-operation"'))
+    .map((transcriptLine) => JSON.parse(transcriptLine))
+    .filter(({ type }) => type === "queue-operation");
+  return queuedPromptTimesOf(queueRows);
+};
+
+const findPromptSentAt = async ($: EngineInterface, isDeliveredIntoTurn: boolean) => {
+  const queuedPromptTimes = (await readQueuedPromptTimes($).catch(() => [])).filter(
+    (promptTime) => promptTime > promptSentThrough,
+  );
+  promptSentThrough = queuedPromptTimes.at(isDeliveredIntoTurn ? 0 : -1) ?? (await $.clock.now());
+  return promptSentThrough;
+};
+
+const waitForFirstAnswer = async ($: EngineInterface) => {
+  await bridgeQueue;
+  if (!bridgeLink || bridgeLink.hasAnswered || bridgeLink.isFirstAnswerAwaited) {
+    return;
+  }
+  bridgeLink.isFirstAnswerAwaited = true;
+  await Promise.race([bridgeLink.firstAnswer, waitFor($, BRIDGE_FIRST_ANSWER_LIMIT_MS)]);
+};
+
+const findSentSelection = async ($: EngineInterface, isDeliveredIntoTurn: boolean) => {
+  await waitForFirstAnswer($);
+  if (selectionOffers.length === 0) {
+    return read($, pendingSelection);
+  }
+  const promptSentAt = await findPromptSentAt($, isDeliveredIntoTurn);
+  const sentOffer = selectionOffers.findLast(({ offeredAt }) => offeredAt <= promptSentAt);
+  if (!sentOffer) {
+    return null;
+  }
+  selectionOffers = selectionOffers.slice(selectionOffers.indexOf(sentOffer));
+  return sentOffer.isUsed ? null : sentOffer.selection;
 };
 
 const insertMention = async ($: EngineInterface, mention: IdeMention) => {
@@ -134,7 +228,8 @@ const applyIdeUpdate = async ($: EngineInterface, followedLink: BridgeLink, ideU
     $.ui.toast(`${earlierIdeName} disconnected`, { place: "bar", key: IDE_STATUS_TOAST_KEY });
   }
   if (selection !== undefined) {
-    await offerSelection($, selection && ideName !== null ? { ...selection, ideName } : null);
+    const offeredAt = followedLink.hasAnswered ? await $.clock.now() : 0;
+    await offerSelection($, selection && ideName !== null ? { ...selection, ideName } : null, offeredAt);
   }
   for (const mention of mentions) {
     await insertMention($, mention);
@@ -143,14 +238,23 @@ const applyIdeUpdate = async ($: EngineInterface, followedLink: BridgeLink, ideU
 
 const startBridge = async ($: EngineInterface): Promise<BridgeAddress> => {
   const { version: engineVersion } = await $.session.version();
-  const starterRun = await $.process.run(
-    ["node", `${$.plugin.root}/bridge/ide-selection-bridge-starter.mjs`, engineVersion],
-    { env: BRIDGE_STARTER_ENV },
-  );
-  if (starterRun.exitCode !== 0) {
-    throw new Error(starterRun.stderr);
+  const starterRun = $.process.spawn({
+    argv: ["node", `${$.plugin.root}/bridge/ide-selection-bridge-starter.mjs`, engineVersion],
+    env: BRIDGE_STARTER_ENV,
+  });
+  const starterOutput = { stdout: "", stderr: "" };
+  const starterLimit = $.clock.after(BRIDGE_START_LIMIT_MS, () => void starterRun.return({ code: null, signal: null }));
+  try {
+    for await (const { stream, text } of starterRun) {
+      starterOutput[stream] += text;
+    }
+  } finally {
+    starterLimit.cancel();
   }
-  return JSON.parse(starterRun.stdout);
+  if (!starterOutput.stdout) {
+    throw new Error(starterOutput.stderr || "the bridge did not start");
+  }
+  return JSON.parse(starterOutput.stdout);
 };
 
 const pollBridge = async (
@@ -192,6 +296,8 @@ const followBridge = async ($: EngineInterface, followedLink: BridgeLink) => {
       if (ideUpdate && !followedLink.isStopped) {
         ideCursor = ideUpdate.ideCursor;
         await applyIdeUpdate($, followedLink, ideUpdate);
+        followedLink.hasAnswered = true;
+        followedLink.resolveFirstAnswer();
       }
     } catch (bridgeError) {
       bridgeAddress = null;
@@ -202,10 +308,28 @@ const followBridge = async ($: EngineInterface, followedLink: BridgeLink) => {
   }
 };
 
+const openBridgeLink = (sessionFolder: string, isValidCheckSkipped: boolean): BridgeLink => {
+  let resolveFirstAnswer = () => {};
+  const firstAnswer = new Promise<void>((resolve) => {
+    resolveFirstAnswer = resolve;
+  });
+  return {
+    sessionFolder,
+    isValidCheckSkipped,
+    ideName: null,
+    isStopped: false,
+    hasAnswered: false,
+    firstAnswer,
+    resolveFirstAnswer,
+    isFirstAnswerAwaited: false,
+  };
+};
+
 const stopBridgeLink = () => {
   if (bridgeLink) {
     bridgeLink.isStopped = true;
     bridgeLink = null;
+    selectionOffers = [];
   }
 };
 
@@ -227,7 +351,8 @@ const syncBridge = async ($: EngineInterface) => {
     return;
   }
   const isValidCheckSkipped = isEnvTruthy(await $.env.get("CLAUDE_CODE_IDE_SKIP_VALID_CHECK"));
-  bridgeLink = { sessionFolder, isValidCheckSkipped, ideName: null, isStopped: false };
+  promptSentThrough = await $.clock.now();
+  bridgeLink = openBridgeLink(sessionFolder, isValidCheckSkipped);
   void followBridge($, bridgeLink).catch((followError) =>
     $.ui.log(`ide-selection bridge left: ${String(followError)}`, { to: "debug" }),
   );
@@ -261,12 +386,12 @@ export const register: Register = (on) => {
 
   on("prompt.submit", async ($, e, next) => {
     const isPersonPrompt = !e.isMeta && PERSON_ORIGIN_KINDS.has(e.origin.kind);
-    const selection = isPersonPrompt ? await read($, pendingSelection) : null;
+    const selection = isPersonPrompt ? await findSentSelection($, e.turnId !== undefined) : null;
     const selectionContext = ideSelectionContext(selection);
     if (!selection || !selectionContext) {
       return next(e);
     }
-    await usePendingSelection($, selection);
+    await useSelection($, selection);
     if ((await isIdeContextDisabled($)) || (await isSelectionReadDenied($, selection))) {
       return next(e);
     }
@@ -314,7 +439,7 @@ export const register: Register = (on) => {
     const commandRun = await next(e);
     const isLocalCommandOutput = commandRun.text !== undefined && PERSON_ORIGIN_KINDS.has(e.origin.kind);
     if (isLocalCommandOutput) {
-      await usePendingSelection($, await read($, pendingSelection));
+      await useLatestSelection($);
     }
     return commandRun;
   });
@@ -355,7 +480,7 @@ export const register: Register = (on) => {
           role="dismiss"
           plain
           dimColor
-          onPress={() => usePendingSelection($, selection)}
+          onPress={() => useLatestSelection($)}
         />
       </Box>
     );

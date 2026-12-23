@@ -369,6 +369,41 @@ describe("ide-selection bridge", { concurrency: true }, () => {
     });
   });
 
+  test("a cursor that walks through one file tells the chats once, a selection after it at once", async () => {
+    const sessionFolder = sessionFolderNamed("cursor-walk");
+    const filePath = join(sessionFolder, "src", "x.ts");
+    let sendToOpenBridge;
+    const onIdeConnected = (sendToBridge) => {
+      sendToOpenBridge = sendToBridge;
+    };
+    await withBridge({ sessionFolder, fakeIdeOptions: { onIdeConnected } }, async ({ bridge }) => {
+      const selectionEventsOf = () => bridge.bridgeEvents.filter((bridgeEvent) => bridgeEvent.kind === "selection");
+      const moveCursor = (line) => {
+        const position = { line, character: 0 };
+        const selection = { start: position, end: position, isEmpty: true };
+        sendToOpenBridge({ method: "selection_changed", params: { selection, text: "", filePath } });
+      };
+      await waitFor(() => sendToOpenBridge !== undefined, "the IDE's connection");
+      moveCursor(1);
+      await waitFor(() => selectionEventsOf().length === 1, "the open file");
+      for (const line of [2, 3, 4, 5]) {
+        moveCursor(line);
+        await sleep(200);
+      }
+      assert.equal(selectionEventsOf().length, 1);
+      await waitFor(() => selectionEventsOf().length === 2, "the cursor's last line", 2000);
+      assert.equal(selectionEventsOf()[1].lineStart, 6);
+      moveCursor(8);
+      const selectedAt = Date.now();
+      sendToOpenBridge({ method: "selection_changed", params: { ...SELECTION_PARAMS, filePath } });
+      await waitFor(() => selectionEventsOf().length === 3, "the selection");
+      assert.equal(selectionEventsOf()[2].isEmpty, false);
+      assert.ok(Date.now() - selectedAt < 1000);
+      await sleep(1700);
+      assert.equal(selectionEventsOf().length, 3);
+    });
+  });
+
   test("cuts a long selection one character past what Claude reads, so the mod marks it truncated", async () => {
     const sessionFolder = sessionFolderNamed("selection-long");
     const onIdeConnected = (sendToBridge) =>
@@ -785,6 +820,28 @@ describe("ide-selection bridge", { concurrency: true }, () => {
     }
   });
 
+  test("a bridge whose plugin was removed leaves after the idle limit, also while the IDE is open", async () => {
+    const fakeIde = await startFakeIde();
+    const configFolder = await writeIdeLocks([ideLockFor(fakeIde, [sessionFolderNamed("removed-plugin")])]);
+    const removedBridgeFolder = join(configFolder, "removed-bridge");
+    await cp(join(PLUGIN_FOLDER, "bridge"), removedBridgeFolder, { recursive: true });
+    const bridgeAddress = await runBridgeStarter(
+      configFolder,
+      { IDE_SELECTION_BRIDGE_IDLE_MS: "1000" },
+      join(removedBridgeFolder, "ide-selection-bridge-starter.mjs"),
+    );
+    try {
+      await sleep(2500);
+      assert.equal(isProcessAlive(bridgeAddress.processId), true);
+      await rm(removedBridgeFolder, { recursive: true });
+      await waitFor(() => !isProcessAlive(bridgeAddress.processId), "the bridge to exit", 4000);
+    } finally {
+      fakeIde.stop();
+      stopBridgeProcess(bridgeAddress);
+      await rm(configFolder, { recursive: true, force: true });
+    }
+  });
+
   test("two apps with other connection settings each keep their bridge while the IDE is connected", async () => {
     const fakeIde = await startFakeIde();
     const configFolder = await writeIdeLocks([ideLockFor(fakeIde, [sessionFolderNamed("other-settings")])]);
@@ -1017,6 +1074,25 @@ describe("ide-selection prompt hook", { concurrency: true }, () => {
       assert.deepEqual(await sendPrompt("antigravity", configFolder, { sessionFolder, chatId: "chat-2" }), {
         additional_context: openFileContext,
       });
+    });
+  });
+
+  test("a scripted Codex run leaves the selection to the person's next prompt", async () => {
+    await withSelectingIde("codex-exec", async ({ configFolder, sessionFolder, select }) => {
+      const writeTranscript = async (chatId, chatSource) => {
+        const transcriptPath = join(configFolder, `${chatId}.jsonl`);
+        const transcriptRow = { type: "session_meta", payload: { id: chatId, source: chatSource } };
+        await writeFile(transcriptPath, `${JSON.stringify(transcriptRow)}\n{"type":"event_msg"}\n`);
+        return transcriptPath;
+      };
+      const scriptTranscript = await writeTranscript("script", "exec");
+      const personTranscript = await writeTranscript("person", "vscode");
+      await select();
+      assert.equal(await sendPrompt("codex", configFolder, { sessionFolder, chatId: "script", transcript_path: scriptTranscript }), null);
+      assert.notEqual(await sendPrompt("codex", configFolder, { sessionFolder, chatId: "person", transcript_path: personTranscript }), null);
+      await select();
+      const goneTranscript = join(configFolder, "gone.jsonl");
+      assert.notEqual(await sendPrompt("codex", configFolder, { sessionFolder, chatId: "person", transcript_path: goneTranscript }), null);
     });
   });
 
