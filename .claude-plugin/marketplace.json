@@ -5,20 +5,20 @@
     "url": "https://github.com/mahelbir"
   },
   "metadata": {
-    "description": "Skills, plugins and mods from Mahmuthan Elbir's AI agent setup."
+    "description": "Skills, hooks and mods from Mahmuthan Elbir's AI agent setup."
   },
   "plugins": [
     {
       "name": "token-weather-usage",
-      "source": "./mods/token-weather-usage",
+      "source": "./plugins/token-weather-usage",
       "description": "Shows your usage limits, context size, prompt cache and session cost in one line above the prompt.",
       "category": "productivity"
     },
     {
       "name": "ide-selection",
-      "source": "./mods/ide-selection",
+      "source": "./plugins/ide-selection",
       "description": "Adds the code you select in your IDE to your next prompt.",
-      "category": "productivity"
+      "category": "development"
     },
     {
       "name": "ignore-files",

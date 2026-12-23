@@ -11,11 +11,12 @@ Public repository of an AI agent setup, published as a plugin marketplace.
 - Skill content is written for an agent: write and edit it with the `writing-for-agents` and `skill-creator` skills.
   `no-ai-slop` matches only text a person reads.
 - Claude Code means its desktop app first and the CLI second: design, test and document for the app.
-- A plugin works in Claude Code, Codex and Antigravity, its hooks included. A mod is for Claude Code; one that also
-  serves other apps stays in its one folder, as an installed plugin sees only its own files, and gives each
-  app its own manifest: `.codex-plugin/` and `.antigravity-plugin/`, each with its own hooks file, and for OpenCode the
-  root `package.json`, whose exports name the server part and the desktop label's `plugin.toml`. Keep `plugin.json` out
-  of the root: Codex reads it first and refuses the schema Antigravity needs. An OpenCode plugin runs inside OpenCode's
+- A plugin works in Claude Code, Codex and Antigravity, its hooks included. A mod is a plugin whose `hooks/hooks.json`
+  names a hooks module in `modules`, which only Claude Code loads. A mod that also serves other apps stays in its one
+  folder, as an installed plugin sees only its own files, and gives each app its own manifest: `.codex-plugin/`
+  and `.antigravity-plugin/`, each with its own hooks file, and for OpenCode the root `package.json`, whose exports
+  name the server part and the desktop label's `plugin.toml`. Keep `plugin.json` out of the root:
+  Codex reads it first and refuses the schema Antigravity needs. An OpenCode plugin runs inside OpenCode's
   own process, on Bun: an error it lets through stops the user's prompt, and `process.execPath` isn't Node there. Its
   API is in the [plugin docs](https://opencode.ai/docs/build/plugins); the desktop part can't import a file outside its
   folder. Before
@@ -48,11 +49,11 @@ Public repository of an AI agent setup, published as a plugin marketplace.
 - The user's machine reads the marketplace from this folder, so an edit to an installed mod or plugin goes live after
   `/reload-plugins`; a new one goes live once installed with `claude plugin install <name>@me-agents --scope user`.
   Other installs, and Codex on this machine too, update only when its `version` changes: a commit that changes any file
-  of a plugin or mod bumps the `version` in its `.claude-plugin/plugin.json`, and in its manifests for other apps, in
-  that same commit, by semver (a fix the patch, a feature the minor, a breaking change the major), and `version` stays
-  out of the marketplace entry. After an update, Codex skips the plugin's hook until the user approves it again.
-  An OpenCode label's `plugin.toml` has a `version` of its own, bumped only when the label's folder changes, as OpenCode
-  asks the user to enable the label again after any change there.
+  of a plugin or mod, whichever app that file serves, bumps its `version` in that same commit, by semver (a fix the
+  patch, a feature the minor, a breaking change the major). A plugin has one version, the same in every app: the bump
+  goes into all its manifests at once, `.claude-plugin/plugin.json`, those for other apps, `package.json` and the
+  OpenCode label's `plugin.toml`, while the marketplace entry carries no `version`. After an update, Codex skips the
+  plugin's hook until the user approves it again, and OpenCode asks the user to enable the label again.
 - A folder with its own `LICENSE` keeps it; changes to derived work are recorded in that folder's `NOTICE`.
 
 ## Skill Creation Location
@@ -75,12 +76,12 @@ When the user requests a new skill, decide where to create it based on scope:
 - `.reference/` holds git-ignored shallow clones of the upstream repositories the mods build on; read them for an
   integration's real behaviour before guessing.
 - `kit/` holds the setup's own helper scripts, notes and settings templates, grouped by topic.
-- Mods live in `mods/<mod>/`: manifest in `.claude-plugin/plugin.json`, hooks module under `hooks/`, tests under
-  `tests/`. Run `claude plugin test mods/<mod>` after a change and `claude plugin validate .` from the root. A Node
-  process a mod spawns is tested in `tests/*.test.mjs`, which `claude plugin test` skips: run those with `node --test`.
-- Plugins live in `plugins/<plugin>/`: manifest in `.claude-plugin/plugin.json`, the skill in `skills/<skill>/` with
-  its `tests/*.test.mjs` run by `node --test`, and the hooks in `hooks/hooks.json`. The skill folder holds only
-  what any harness can load, so it works on its own where hooks or plugins are not supported.
+- Plugins, mods included, live in `plugins/<plugin>/`: manifest in `.claude-plugin/plugin.json`, the skill in
+  `skills/<skill>/` with its `tests/*.test.mjs` run by `node --test`, and the hooks in `hooks/hooks.json`. The skill
+  folder holds only what any harness can load, so it works on its own where hooks or plugins are not supported.
+- A mod keeps its hooks module under `hooks/` and its tests under `tests/`. Run `claude plugin test plugins/<mod>`
+  after a change and `claude plugin validate .` from the root. A Node process a mod spawns is tested in
+  `tests/*.test.mjs`, which `claude plugin test` skips: run those with `node --test`.
 - `kur.mjs` (god file) sets up a machine on any OS and is safe to rerun: it links `kit/` to `~/.agents/kit` and each
   missing command that a desktop app ships inside itself to `~/.local/bin`, so the command updates with its app; merges
   each app's settings template in `kit/` into that app's settings file, leaving keys the template lacks alone and
@@ -91,10 +92,10 @@ When the user requests a new skill, decide where to create it based on scope:
   marketplaces those need, and an app whose command is missing is skipped; without `claude`, its settings template and
   the language servers are skipped too.
   Every mod goes into Claude Code's catalog, into Codex's or Antigravity's too when it has that app's manifest, and
-  every plugin that ships hooks into all of them, all found from the folders. The ones in Antigravity are also linked into
-  T3 Code's Antigravity profiles, which load no plugin of the user's. A mod with an OpenCode manifest is linked into
-  OpenCode's plugins folder, as its CLI installs no local folder. A tool, marketplace or plugin goes into its
-  lists, a plugin into the list of each app it runs in, and an app setting or plugin option into
+  every other plugin that ships hooks into all of them, all found from the folders. The ones in Antigravity are also
+  linked into T3 Code's Antigravity profiles, which load no plugin of the user's. A mod with an OpenCode manifest is
+  linked into OpenCode's plugins folder, as its CLI installs no local folder. A tool, marketplace or plugin goes into
+  its lists, a plugin into the list of each app it runs in, and an app setting or plugin option into
   its template, never onto one machine by hand; a template holds nothing machine-specific, and a value that only one OS
   accepts goes into the template's per-OS part. A language or toolchain is never installed by the script, not even as
   a side effect of another install: it is a manual step, and the tools that build on it install once it is there.

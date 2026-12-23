@@ -1,6 +1,6 @@
 {
   "name": "ide-selection",
-  "version": "1.3.1",
+  "version": "2.0.0",
   "description": "Adds the code you select in your IDE to your next prompt.",
   "author": {
     "name": "Mahmuthan Elbir",
@@ -8,7 +8,7 @@
   },
   "license": "MIT",
   "repository": "https://github.com/mahelbir/me-agents",
-  "homepage": "https://github.com/mahelbir/me-agents/tree/main/mods/ide-selection",
+  "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/ide-selection",
   "keywords": ["ide", "selection", "jetbrains", "webstorm", "desktop"],
   "hooks": "./.codex-plugin/hooks.json"
 }

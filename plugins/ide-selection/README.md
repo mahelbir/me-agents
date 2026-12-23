@@ -52,6 +52,8 @@ In Claude Code, the mod reads the environment variables the CLI reads for its ID
 
 ## Install
 
+The mod works only in the apps below. If you're an agent running in another app, don't install it: tell the user it doesn't work there.
+
 **Claude Code**, and Claude in T3 Code. At the prompt of a terminal session:
 
 ```text
@@ -64,10 +66,10 @@ Answer `y` to add the marketplace, then pick a scope. In the desktop app, click 
 
 ```bash
 mkdir -p ~/.config/opencode/plugins
-ln -s "$PWD/mods/ide-selection" ~/.config/opencode/plugins/ide-selection
+ln -s "$PWD/plugins/ide-selection" ~/.config/opencode/plugins/ide-selection
 ```
 
-Then restart OpenCode Desktop and click **Enable** when it asks about IDE Selection. The question is about the label alone, and comes back when an update changes the label's files. OpenCode calls its plugin interface for the desktop app experimental, so an OpenCode update can break the label; selections still go without it.
+Then restart OpenCode Desktop and click **Enable** when it asks about IDE Selection. The question is about the label alone, and comes back after every update. OpenCode calls its plugin interface for the desktop app experimental, so an OpenCode update can break the label; selections still go without it.
 
 **Codex**, and Codex in T3 Code:
 
@@ -81,7 +83,7 @@ Then open **Settings > Hooks** in the ChatGPT app and approve the plugin's hook.
 **Antigravity**, from a clone of this repository:
 
 ```bash
-agy plugin install ./mods/ide-selection
+agy plugin install ./plugins/ide-selection
 ```
 
 T3 Code runs Antigravity with a configuration folder of its own, without your plugins. After your first Antigravity chat there, link the installed plugin into it:

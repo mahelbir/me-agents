@@ -43,7 +43,6 @@ const bundledCommands = [
 
 const repoHooksPath = '.githooks';
 const repoMarketplaceName = 'me-agents';
-const repoModsPath = join(repoPath, 'mods');
 const repoPluginsPath = join(repoPath, 'plugins');
 const typescriptPluginId = 'typescript-native-lsp@typescript-native-lsp';
 const toolPrerequisites = {
@@ -173,14 +172,16 @@ const lspServers = [
 
 const repoMarketplace = { marketplaceName: repoMarketplaceName, marketplaceSource: repoPath };
 const buildRepoPluginId = (pluginName) => `${pluginName}@${repoMarketplaceName}`;
-const buildRepoAgyPlugins = (parentPath, pluginNames) =>
-  pluginNames.map((pluginName) => ({ pluginId: pluginName, pluginSource: join(parentPath, pluginName) }));
-const repoModIds = listDirectoryNames(repoModsPath, '.claude-plugin', 'plugin.json').map(buildRepoPluginId);
-const repoCodexModIds = listDirectoryNames(repoModsPath, '.codex-plugin', 'plugin.json').map(buildRepoPluginId);
-const repoAgyModNames = listDirectoryNames(repoModsPath, '.antigravity-plugin', 'plugin.json');
-const repoOpencodeModNames = listDirectoryNames(repoModsPath, 'package.json');
-const repoHookPluginNames = listDirectoryNames(repoPluginsPath, 'hooks', 'hooks.json');
-const repoHookPluginIds = repoHookPluginNames.map(buildRepoPluginId);
+const buildRepoAgyPlugin = (pluginName) => ({ pluginId: pluginName, pluginSource: join(repoPluginsPath, pluginName) });
+const repoHooksFilePathParts = ['hooks', 'hooks.json'];
+const isRepoMod = (pluginName) => 'modules' in JSON.parse(readFileSync(join(repoPluginsPath, pluginName, ...repoHooksFilePathParts), 'utf8'));
+const repoHooksFilePluginNames = listDirectoryNames(repoPluginsPath, ...repoHooksFilePathParts);
+const repoModNames = repoHooksFilePluginNames.filter(isRepoMod);
+const repoHookPluginNames = repoHooksFilePluginNames.filter((pluginName) => !isRepoMod(pluginName));
+const listRepoModNames = (...markerPathParts) => repoModNames.filter((modName) => existsSync(join(repoPluginsPath, modName, ...markerPathParts)));
+const repoCodexModNames = listRepoModNames('.codex-plugin', 'plugin.json');
+const repoAgyModNames = listRepoModNames('.antigravity-plugin', 'plugin.json');
+const repoOpencodeModNames = listRepoModNames('package.json');
 const claudeCatalog = {
   marketplaces: [
     repoMarketplace,
@@ -189,14 +190,13 @@ const claudeCatalog = {
   ],
   pluginIds: [
     ...new Set(lspServers.map(({ pluginId }) => pluginId)),
-    ...repoModIds,
-    ...repoHookPluginIds,
+    ...[...repoModNames, ...repoHookPluginNames].map(buildRepoPluginId),
     'mattpocock-skills@claude-plugins-official',
     'warp@claude-code-warp',
   ],
   retiredPluginIds: ['typescript-lsp@claude-plugins-official'],
 };
-const codexHookPluginIds = [...repoHookPluginIds, ...repoCodexModIds];
+const codexHookPluginIds = [...repoHookPluginNames, ...repoCodexModNames].map(buildRepoPluginId);
 const codexCatalog = {
   marketplaces: [repoMarketplace, { marketplaceName: 'mattpocock', marketplaceSource: 'mattpocock/skills' }],
   pluginIds: [...codexHookPluginIds, 'mattpocock-skills@mattpocock'],
@@ -204,8 +204,7 @@ const codexCatalog = {
 };
 const agyCatalog = {
   plugins: [
-    ...buildRepoAgyPlugins(repoPluginsPath, repoHookPluginNames),
-    ...buildRepoAgyPlugins(repoModsPath, repoAgyModNames),
+    ...[...repoHookPluginNames, ...repoAgyModNames].map(buildRepoAgyPlugin),
     { pluginId: 'mattpocock-skills', pluginSource: 'https://github.com/mattpocock/skills' },
   ],
   retiredPluginIds: [],
@@ -742,7 +741,7 @@ async function installOpencodePlugins(opencodePluginNames, isInstallApproved) {
   for (const modName of repoOpencodeModNames) {
     const isInstalled = !missingPluginIds.includes(modName);
     if (!isInstalled && !isInstallApproved) continue;
-    createLink(join(opencodePluginsPath, modName), join(repoModsPath, modName));
+    createLink(join(opencodePluginsPath, modName), join(repoPluginsPath, modName));
     if (!isInstalled) setupNotes.push(`opencode ${modName}: OpenCode uygulamasını yeniden başlat, bu plugini sorduğunda Enable'a bas`);
   }
 }

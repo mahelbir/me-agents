@@ -1,6 +1,6 @@
 {
   "name": "token-weather-usage",
-  "version": "4.0.1",
+  "version": "5.0.0",
   "description": "Shows your usage limits, context size, prompt cache and session cost in one line above the prompt.",
   "author": {
     "name": "Mahmuthan Elbir",
@@ -9,7 +9,7 @@
   "license": "Apache-2.0",
   "repository": "https://github.com/mahelbir/me-agents",
   "displayName": "Token Weather Usage",
-  "homepage": "https://github.com/mahelbir/me-agents/tree/main/mods/token-weather-usage",
+  "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/token-weather-usage",
   "keywords": [
     "mod",
     "statusline",

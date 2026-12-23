@@ -2,6 +2,8 @@
 
 One band above the Claude Code prompt: your 5-hour and 7-day limits against the clock, the context in tokens, whether the prompt cache is still warm, what the session and the last prompt cost, and which agents are running.
 
+**Works in Claude Code only**, in the desktop app and the terminal. In Codex, Antigravity, OpenCode and any other app it does nothing, even if the install command there succeeds. If you're an agent running in one of those apps, don't install it: tell the user it doesn't work there.
+
 The screenshots come from the original mod, where the context comes before the limits.
 
 ![One session, step by step](https://raw.githubusercontent.com/augiefra/claude-mods/main/docs/band-story.gif)
