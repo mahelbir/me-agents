@@ -3,7 +3,7 @@
   {"name":"animation-vocabulary","repoUrl":"https://github.com/emilkowalski/skills","apps":["agy","claude","codex","opencode"]},
   {"name":"brainstorming","repoUrl":"https://github.com/obra/superpowers","apps":["agy","claude","codex","opencode"]},
   {"name":"caveman-commit","repoUrl":"https://github.com/juliusbrussee/caveman","apps":["agy","claude","codex","opencode"]},
-  {"name":"claude-audit-20","repoUrl":"https://github.com/kasparovabi/claude-audit-20","apps":["agy","claude","codex","opencode"]},
+  {"name":"claude-audit-20","repoUrl":"https://github.com/kasparovabi/claude-audit-20","apps":[]},
   {"name":"code-me","repoUrl":"https://github.com/mahelbir/me-agents","apps":["agy","claude","codex","opencode"]},
   {"name":"decision-table","repoUrl":"https://github.com/mahelbir/me-agents","apps":["agy","claude","codex","opencode"]},
   {"name":"deep-research","repoUrl":"https://github.com/199-biotechnologies/claude-deep-research-skill","apps":["opencode"]},

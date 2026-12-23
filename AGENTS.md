@@ -35,7 +35,9 @@ Public repository of an AI agent setup, published as a plugin marketplace.
   `CLAUDE.md` and `AGENTS.md`, the latter through its built-in `cc-plugin-agents-md` plugin.
 - The user's global agent instructions are one shared text kept in a file per app: `~/.claude/CLAUDE.md` for Claude
   Code, `~/.codex/AGENTS.md` for Codex, `~/.config/opencode/AGENTS.md` for OpenCode and `~/.gemini/config/AGENTS.md`
-  for Antigravity. A change to the shared text goes into every one of them; a line about one app stays in its file.
+  for Antigravity. A change to the shared text goes into every one of them. A rule that names one app's own file,
+  command or model goes into the `## <App> Rules` section of that app's file, and each other app that has its own way
+  gets its counterpart there; outside that section the files are identical.
 - Scripts are Node ES modules (`.mjs`), so they run on Windows, macOS and Linux alike; a mod's hooks module keeps the
   format Claude Code loads.
 - CC Switch installs every plugin's skill from this repository's pushed state, so a skill edit reaches the user's apps
