@@ -1,6 +1,6 @@
 {
   "name": "ide-selection",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "description": "Adds the code you select in your IDE to your next prompt.",
   "license": "MIT",

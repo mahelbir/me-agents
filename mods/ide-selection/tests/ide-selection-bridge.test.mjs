@@ -1115,8 +1115,6 @@ describe("ide-selection prompt hook", { concurrency: true }, () => {
     for (const otherManifest of otherManifests) {
       assert.deepEqual([otherManifest.name, otherManifest.version, otherManifest.description], [name, version, description]);
     }
-    const labelManifest = await readFile(join(PLUGIN_FOLDER, "opencode", "gui", "plugin.toml"), "utf8");
-    assert.equal(labelManifest.split("\n").includes(`version = "${version}"`), true);
   });
 });
 
@@ -1219,6 +1217,17 @@ describe("ide-selection in OpenCode", { concurrency: true }, () => {
       assert.equal(subagentPrompt.files, undefined);
       assert.deepEqual(emittedEvents, []);
       assert.equal((await prompt(opencodeChatOf("chat-1"))).prompt.files.length, 1);
+    });
+  });
+
+  test("a chat T3 Code opens to write a title or a commit message gets nothing, one of the person's with a like name does", async () => {
+    await withOpencode("opencode-t3-text", async ({ select, prompt }) => {
+      await select();
+      const { prompt: titlePrompt, emittedEvents } = await prompt(opencodeChatOf("text-1", { title: "T3 Code generateThreadTitle" }));
+      assert.equal(titlePrompt.files, undefined);
+      assert.deepEqual(emittedEvents, []);
+      const personChat = opencodeChatOf("chat-1", { title: "T3 Code generates wrong titles" });
+      assert.equal((await prompt(personChat)).prompt.files.length, 1);
     });
   });
 

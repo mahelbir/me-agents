@@ -159,15 +159,20 @@ const pollBridge = async (
   followedLink: BridgeLink,
   ideCursor: string,
 ): Promise<IdeUpdate | null> => {
-  const pollResponse = await $.http.fetch(`${bridgeAddress.url}${bridgePollPathOf({ ...followedLink, ideCursor })}`, {
+  const pollStream = $.http.stream(`${bridgeAddress.url}${bridgePollPathOf({ ...followedLink, ideCursor })}`, {
     headers: { [BRIDGE_TOKEN_HEADER]: bridgeAddress.token },
     timeoutMs: BRIDGE_POLL_LIMIT_MS,
     ...(bridgeAddress.socketPath ? { socketPath: bridgeAddress.socketPath } : {}),
   });
+  let pollText = "";
+  for await (const { text } of pollStream) {
+    pollText += text;
+  }
+  const pollResponse = await pollStream.result;
   if (!pollResponse.ok) {
     throw new Error(`the bridge answered ${pollResponse.status}`);
   }
-  return pollResponse.text ? JSON.parse(pollResponse.text) : null;
+  return pollText ? JSON.parse(pollText) : null;
 };
 
 const waitFor = ($: EngineInterface, waitMs: number) =>

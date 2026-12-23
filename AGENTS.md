@@ -27,6 +27,8 @@ Public repository of an AI agent setup, published as a plugin marketplace.
   hook's script decides by itself whether a call concerns it, and its tests feed it the input of each app.
 - A hook runs only when it is needed, as every match starts a Node process: give it the narrowest event and `matcher`,
   plus an `if` for the apps that honour it.
+- A mod that listens in the background does it with `$.http.stream` or `$.process.spawn`: Claude Code holds back the
+  user's next message while a `$.http.fetch` or `$.process.run` is open.
 - Agent instruction files are one family: `AGENTS.md`, `CLAUDE.md`, `AGENTS.local.md` and `CLAUDE.local.md`, in any
   letter case. Code or text that reads or writes one of them covers the whole family. Claude Code loads both
   `CLAUDE.md` and `AGENTS.md`, the latter through its built-in `cc-plugin-agents-md` plugin.
@@ -49,6 +51,8 @@ Public repository of an AI agent setup, published as a plugin marketplace.
   of a plugin or mod bumps the `version` in its `.claude-plugin/plugin.json`, and in its manifests for other apps, in
   that same commit, by semver (a fix the patch, a feature the minor, a breaking change the major), and `version` stays
   out of the marketplace entry. After an update, Codex skips the plugin's hook until the user approves it again.
+  An OpenCode label's `plugin.toml` has a `version` of its own, bumped only when the label's folder changes, as OpenCode
+  asks the user to enable the label again after any change there.
 - A folder with its own `LICENSE` keeps it; changes to derived work are recorded in that folder's `NOTICE`.
 
 ## Skill Creation Location

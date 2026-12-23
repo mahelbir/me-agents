@@ -3,6 +3,7 @@ import { BRIDGE_POLL_LIMIT_MS, bridgePollPathOf } from "../bridge/ide-selection-
 import { fileNameOf, ideSelectionContext, ideSelectionLabel } from "../bridge/ide-selection-text.mjs";
 
 const PLUGIN_ID = "ide-selection";
+const T3_TEXT_CHAT_TITLE = /^T3 Code generate[A-Z]/;
 
 const objectSchemaOf = (properties, required = Object.keys(properties)) => ({
   type: "object",
@@ -79,7 +80,8 @@ export default {
 
     const addSelection = async (promptEvent) => {
       const chat = await opencode.session.get({ sessionID: promptEvent.sessionID });
-      const selection = chat.parentID ? null : await takeBridgeSelection({ sessionFolder, chatId: chat.id });
+      const isPersonChat = !chat.parentID && !T3_TEXT_CHAT_TITLE.test(chat.title);
+      const selection = isPersonChat ? await takeBridgeSelection({ sessionFolder, chatId: chat.id }) : null;
       if (!selection) {
         return;
       }
