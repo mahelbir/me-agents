@@ -12,12 +12,19 @@ const LIMITS = [
   { kind: "five_hour", percentUsed: 32, resetsAt: new Date(NOW + 3 * 3_600_000).toISOString() },
 ];
 
+const appHost = () => ({ sessionId: "session-1", surfaces: ["desktop"] });
+
+function appClock(on: any, host = appHost()) {
+  on("session.surfaces", () => ({ value: host.surfaces }));
+  return mock.clock(on, { now: NOW });
+}
+
 // below: what a mod placed after this one draws under the line.
-function world(on: any, env: Record<string, string> = {}, stored: Record<string, unknown> = {}, below?: string) {
-  const clock = mock.clock(on, { now: NOW });
+function world(on: any, env: Record<string, string> = {}, stored: Record<string, unknown> = {}, below?: string, host = appHost()) {
+  const clock = appClock(on, host);
   mock.store(on, stored);
   mock.env(on, env);
-  on("session.id", () => ({ value: "session-1" }));
+  on("session.id", () => ({ value: host.sessionId }));
   on("session.start", (_$: any, e: any) => ({ cwd: e.cwd ?? "/tmp" }));
   on("ui.invalidate", () => ({ value: undefined }));
   on("ui.render", ($: any, e: any) => (below ? $.ui.resolve(e).Text({ children: below }) : $.ui.resolve(e).Box({ children: [] })));
@@ -285,7 +292,7 @@ test("narrow terminal: no bar, no detail", async ($, on) => {
 });
 
 test("after a restart, the turn bars come back", async ($, on) => {
-  mock.clock(on, { now: NOW });
+  appClock(on);
   mock.env(on, {});
   // In-memory store: this session already had 3 readings (+20k, then +80k); another one has slept for 9 days.
   const store = new Map<string, unknown>([
@@ -306,8 +313,13 @@ test("after a restart, the turn bars come back", async ($, on) => {
   const { texts } = await band($, "terminal");
   expect(texts).toContain("▲ +80k");
   // The session idle for more than 8 days is deleted, not this one.
+  await settled();
   expect(store.has("turns:old-session")).toBe(false);
   expect(store.has("turns:session-1")).toBe(true);
+  store.set("turns:older-session", { at: NOW - 9 * 86_400_000, readings: [] });
+  await $.session.start({ source: "resume", cwd: "/tmp" } as any);
+  await settled();
+  expect(store.has("turns:older-session")).toBe(true);
 });
 
 for (const surface of ["terminal", "desktop"] as const) {
@@ -521,7 +533,7 @@ test("cache: share read and time left on a subscription (1 hour)", async ($, on)
 });
 
 test("cache: yellow under 10 minutes, then expired with /compact", async ($, on) => {
-  const clock = mock.clock(on, { now: NOW });
+  const clock = appClock(on);
   mock.store(on, {});
   mock.env(on, {});
   on("session.id", () => ({ value: "session-1" }));
@@ -576,7 +588,7 @@ test("cache: a miss after a model change names the cause", async ($, on) => {
 });
 
 test("cache: Haiku 5.5 priced by prompt size", async ($, on) => {
-  const clock = mock.clock(on, { now: NOW });
+  const clock = appClock(on);
   mock.store(on, {});
   mock.env(on, {});
   on("session.id", () => ({ value: "session-1" }));
@@ -668,9 +680,22 @@ async function settled() {
   for (let tick = 0; tick < 50; tick++) await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+function answerCommands(on: any, answer: (e: any) => any) {
+  on("process.spawn", async function* (_$: any, e: any, next: any) {
+    const run = answer(e);
+    if (run === "hangs") {
+      await new Promise((resolve) => next.signal.addEventListener("abort", resolve));
+      return { value: { code: null, signal: "SIGTERM" } };
+    }
+    if (run.deny) return run;
+    if (run.value.stdout) yield { stream: "stdout", text: run.value.stdout };
+    return { value: { code: run.value.exitCode, signal: null } };
+  });
+}
+
 function codexbarRuns(on: any, answer: (e: any) => unknown) {
   const runs: any[] = [];
-  on("process.run", (_$: any, e: any) => {
+  answerCommands(on, (e) => {
     runs.push(e);
     return answer(e);
   });
@@ -692,7 +717,7 @@ test("codexbar: a z.ai session draws its 5-hour and weekly limits from CodexBar"
   expect(texts).toContain("12%");
   expect(texts.indexOf("5h")).toBeLessThan(texts.indexOf("107k"));
   expect(runs[0].argv).toEqual([CODEXBAR_APP, "usage", "--provider", "zai", "--format", "json"]);
-  expect(runs[0].init?.env?.Z_AI_API_KEY).toBe("zai-test-token");
+  expect(runs[0].env?.Z_AI_API_KEY).toBe("zai-test-token");
 });
 
 test("codexbar: a window other than 5 hours or 7 days gets a gauge named by its length, after them", async ($, on) => {
@@ -900,7 +925,7 @@ for (const route of CODEXBAR_ROUTE_CASES) {
   test(`codexbar route: ${route.url}`, async ($, on) => {
     const runs = await codexbarSession($, on, { ANTHROPIC_BASE_URL: route.url, ANTHROPIC_AUTH_TOKEN: "t" });
     expect(runs[0].argv.slice(1)).toEqual(["usage", ...route.argv, "--format", "json"]);
-    expect(runs[0].init?.env ?? {}).toEqual(route.env);
+    expect(runs[0].env ?? {}).toEqual(route.env);
   });
 }
 
@@ -970,7 +995,7 @@ test("codexbar: Doubao refreshes after a turn like any other provider", async ($
   const runs = codexbarRuns(on, () => ranWith("[]"));
   await $.session.start({ source: "startup", cwd: "/tmp" } as any);
   await settled();
-  expect(runs[0].init?.env).toEqual({ ARK_API_KEY: "t" });
+  expect(runs[0].env).toEqual({ ARK_API_KEY: "t" });
   await clock.advance(61_000);
   await $.turn.complete({ turnId: "t", reason: "answer", answer: "" } as any);
   await settled();
@@ -985,7 +1010,7 @@ test("codexbar route: a path prefix matches whole segments only", async ($, on) 
 test("codexbar route: Bedrock chosen for an unknown address keeps the machine's region", { options: { codexbarProvider: "bedrock" } }, async ($, on) => {
   const runs = await codexbarSession($, on, GATEWAY_ENV);
   expect(runs[0].argv.slice(1, 4)).toEqual(["usage", "--provider", "bedrock"]);
-  expect(runs[0].init?.env ?? {}).not.toHaveProperty("AWS_REGION");
+  expect(runs[0].env ?? {}).not.toHaveProperty("AWS_REGION");
 });
 
 test("codexbar: an address no route knows runs nothing on auto", async ($, on) => {
@@ -1005,14 +1030,14 @@ test("codexbar: the provider option covers an address no route knows", { options
   await settled();
   const { texts } = await band($, "terminal");
   expect(runs[0].argv.slice(1)).toEqual(["usage", "--provider", "zai", "--format", "json"]);
-  expect(runs[0].init?.env?.Z_AI_API_KEY).toBe("gateway-test-token");
+  expect(runs[0].env?.Z_AI_API_KEY).toBe("gateway-test-token");
   expect(texts).toContain("41%");
 });
 
 test("codexbar: a self-hosted gateway gets the session's address and key", { options: { codexbarProvider: "litellm" } }, async ($, on) => {
   const runs = await codexbarSession($, on, GATEWAY_ENV);
   expect(runs[0].argv.slice(1, 4)).toEqual(["usage", "--provider", "litellm"]);
-  expect(runs[0].init?.env).toEqual({ LITELLM_BASE_URL: "https://llm.example.com", LITELLM_API_KEY: "gateway-test-token" });
+  expect(runs[0].env).toEqual({ LITELLM_BASE_URL: "https://llm.example.com", LITELLM_API_KEY: "gateway-test-token" });
 });
 
 test("codexbar: off runs nothing, even on a known address", { options: { codexbarProvider: "off" } }, async ($, on) => {
@@ -1036,7 +1061,7 @@ const usageOf = (provider: string, usedPercent: number) =>
 function ccswitch(on: any, settings: Record<string, string> | null, profileOf: () => unknown, usage: (provider: string) => string) {
   on("fs.read", (_$: any, e: any) => (settings && e.path === `${CCSWITCH_HOME}/.cc-switch/settings.json` ? { value: JSON.stringify(settings) } : { deny: "missing" }));
   const runs: any[] = [];
-  on("process.run", (_$: any, e: any) => {
+  answerCommands(on, (e) => {
     runs.push(e);
     if (e.argv[0] !== "sqlite3") return ranWith(usage(e.argv[e.argv.indexOf("--provider") + 1]));
     const profile = profileOf();
@@ -1061,7 +1086,7 @@ test("codexbar: CC Switch's local routing asks CodexBar about the provider behin
   expect(query.argv[4]).toContain("id = 'cc-1'");
   const [check] = runs.checks();
   expect(check.argv.slice(1)).toEqual(["usage", "--provider", "commandcode", "--source", "api", "--format", "json"]);
-  expect(check.init?.env).toEqual({ COMMAND_CODE_API_KEY: "commandcode-key" });
+  expect(check.env).toEqual({ COMMAND_CODE_API_KEY: "commandcode-key" });
   const { texts } = await band($, "terminal");
   expect(texts).toContain("41%");
 });
@@ -1076,7 +1101,7 @@ test("codexbar: Claude Desktop routed by CC Switch reads its desktop provider", 
   expect(runs.queries()[0].argv[4]).toContain("id = 'desk-1'");
   const [check] = runs.checks();
   expect(check.argv.slice(1, 4)).toEqual(["usage", "--provider", "deepseek"]);
-  expect(check.init?.env).toEqual({ DEEPSEEK_API_KEY: "deepseek-key" });
+  expect(check.env).toEqual({ DEEPSEEK_API_KEY: "deepseek-key" });
   const { texts } = await band($, "desktop");
   expect(texts).toContain("23%");
 });
@@ -1105,7 +1130,7 @@ test("codexbar: CC Switch's placeholder key never reaches CodexBar", { options: 
   await settled();
   const [check] = runs.checks();
   expect(check.argv.slice(1, 4)).toEqual(["usage", "--provider", "commandcode"]);
-  expect(check.init?.env ?? {}).toEqual({});
+  expect(check.env ?? {}).toEqual({});
 });
 
 const LOCAL_PROXY_ENV = { ANTHROPIC_BASE_URL: "http://127.0.0.1:8317", ANTHROPIC_AUTH_TOKEN: "local-proxy-key", HOME: CCSWITCH_HOME };
@@ -1128,13 +1153,13 @@ test("codexbar: a provider chosen behind another local proxy never gets that pro
   expect(runs.queries().length).toBe(0);
   const [check] = runs.checks();
   expect(check.argv.slice(1, 4)).toEqual(["usage", "--provider", "commandcode"]);
-  expect(check.init?.env ?? {}).toEqual({});
+  expect(check.env ?? {}).toEqual({});
 });
 
 test("codexbar: a gateway on this machine keeps the session's address and key", { options: { codexbarProvider: "litellm" } }, async ($, on) => {
   const runs = await codexbarSession($, on, { ANTHROPIC_BASE_URL: "http://localhost:4000", ANTHROPIC_AUTH_TOKEN: "litellm-key" });
   expect(runs[0].argv.slice(1, 4)).toEqual(["usage", "--provider", "litellm"]);
-  expect(runs[0].init?.env).toEqual({ LITELLM_BASE_URL: "http://localhost:4000", LITELLM_API_KEY: "litellm-key" });
+  expect(runs[0].env).toEqual({ LITELLM_BASE_URL: "http://localhost:4000", LITELLM_API_KEY: "litellm-key" });
 });
 
 test("codexbar: off reads nothing of CC Switch's", { options: { codexbarProvider: "off" } }, async ($, on) => {
@@ -1325,7 +1350,7 @@ test("cost: with no known price, the last prompt's 5-hour share still shows", as
 });
 
 test("clear: the old conversation leaves the band, and saves go under the new session id", async ($, on) => {
-  mock.clock(on, { now: NOW });
+  appClock(on);
   mock.env(on, {});
   const store = new Map<string, unknown>();
   on("store.get", (_$: any, e: any) => ({ value: store.get(e.key) }));
@@ -1396,7 +1421,7 @@ test("agents: a pill while subagents run, gone once they finish", async ($, on) 
 });
 
 function countedWorld(on: any, agentList: () => any[]) {
-  const clock = mock.clock(on, { now: NOW });
+  const clock = appClock(on);
   mock.store(on, {});
   mock.env(on, {});
   const counts = { invalidate: 0, agentList: 0 };
@@ -1527,7 +1552,7 @@ test("desktop icons: gauge centred at y=12", async ($, on) => {
 });
 
 test("cache expired from 300k: what gets written again, and a new thread", async ($, on) => {
-  const clock = mock.clock(on, { now: NOW });
+  const clock = appClock(on);
   mock.store(on, {});
   mock.env(on, {});
   on("session.id", () => ({ value: "session-1" }));
@@ -1608,7 +1633,7 @@ test("desktop: pills never shrink, and the 5-hour reset time sits in the pill's 
 // ---------- Compaction ----------
 
 test("cache: after a model switch, the whole context at the new model's price", async ($, on) => {
-  const clock = mock.clock(on, { now: NOW });
+  const clock = appClock(on);
   mock.store(on, {});
   mock.env(on, {});
   let model = "claude-opus-5-5[1m]";
@@ -1646,7 +1671,7 @@ test("cache: after a model switch, the whole context at the new model's price", 
 });
 
 test("cache: after a model switch, French: \"d'Opus\", \"de Fable\"", async ($, on) => {
-  const clock = mock.clock(on, { now: NOW });
+  const clock = appClock(on);
   mock.store(on, {});
   mock.env(on, { LANG: "fr_FR.UTF-8" });
   let model = "claude-fable-5-2";
@@ -1670,7 +1695,7 @@ test("cache: after a model switch, French: \"d'Opus\", \"de Fable\"", async ($, 
 });
 
 test("cache: a model the engine does not name changes nothing", async ($, on) => {
-  const clock = mock.clock(on, { now: NOW });
+  const clock = appClock(on);
   mock.store(on, {});
   mock.env(on, {});
   on("session.model", () => {
@@ -1690,7 +1715,7 @@ test("cache: a model the engine does not name changes nothing", async ($, on) =>
 
 // A large thread whose cache expired, as the band showed it before a /compact.
 async function largeExpired($: any, on: any, compaction: Record<string, unknown>) {
-  const clock = mock.clock(on, { now: NOW });
+  const clock = appClock(on);
   mock.store(on, {});
   mock.env(on, {});
   on("session.id", () => ({ value: "session-1" }));
@@ -1871,7 +1896,7 @@ test("cache: an unknown model shows tokens, never dollars", async ($, on) => {
 });
 
 test("cache savings: kept in the store, back on a resumed session", async ($, on) => {
-  mock.clock(on, { now: NOW });
+  appClock(on);
   mock.env(on, {});
   const store = new Map<string, unknown>();
   on("store.get", (_$: any, e: any) => ({ value: store.get(e.key) }));
@@ -2283,7 +2308,7 @@ test("7-day estimate: red within a day", async ($, on) => {
 });
 
 test("7-day estimate: readings are kept, at most one per half hour", async ($, on) => {
-  const clock = mock.clock(on, { now: NOW }) as any;
+  const clock = appClock(on) as any;
   mock.env(on, {});
   const store = new Map<string, unknown>();
   on("store.get", (_$: any, e: any) => ({ value: store.get(e.key) }));
@@ -2335,7 +2360,7 @@ test("last prompt: no 5-hour share across a reset, even when the new reading is 
   expect(texts.some((t: string) => t.includes("% 5h"))).toBe(false);
 });
 
-test("agents: an agent with an unpriced request keeps its known cost out of the main thread (#7)", async ($, on) => {
+test("agents: an agent with an unpriced request leaves the main thread without a figure", async ($, on) => {
   world(on);
   on("session.usage", () => ({ value: { startedAt: NOW, context: { tokens: 107_000, window: 1_000_000, percent: 11 }, rateLimits: LIMITS, cost: { usd: 10 } } }));
   on("agent.list", () => ({ value: [{ id: "h1", description: "List the files", type: "Explore", status: "completed" }] }));
@@ -2350,6 +2375,123 @@ test("agents: an agent with an unpriced request keeps its known cost out of the 
     }
   }
   await ($ as any).turn.complete({ answer: "ok", agentId: "h1" } as any);
-  const known = (2_000 * PRICE["claude-haiku-5-5"].input + 70_000 * PRICE["claude-haiku-5-5"].read + 6_000 * 1.25 * PRICE["claude-haiku-5-5"].input + 20_000 * 5 * PRICE["claude-haiku-5-5"].input) / 1e6;
-  expect(await agentsCard($)).toContain(`Opus 5.5 · main thread: ≈ ${en$(10 - known)}`);
+  expect(await agentsCard($)).toContain("Opus 5.5 · main thread\nUnknown 9 · 1 agent\n");
 });
+
+test("agents: Opus 5.6 and Sonnet 5.6 have a price, so the main thread keeps only its own share", async ($, on) => {
+  world(on);
+  on("session.usage", () => ({ value: { startedAt: NOW, context: { tokens: 107_000, window: 1_000_000, percent: 11 }, rateLimits: LIMITS, cost: { usd: 10 } } }));
+  on("agent.list", () => ({ value: [] }));
+  on("turn.complete", () => ({ text: "" }));
+  const million = { input_tokens: 1_000_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 };
+  engineStep(on, [HIT, { ...million, model: "claude-opus-5-6" }, { ...million, model: "claude-sonnet-5-6" }]);
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  await step($, HIT);
+  for (const [agentId, model] of [["o1", "claude-opus-5-6"], ["s1", "claude-sonnet-5-6"]]) {
+    const stream = ($ as any).turn.step({ turnId: "t", index: 0, model, effort: "medium", agentId, messageCount: 2 });
+    for await (const _ of stream) {
+    }
+    await ($ as any).turn.complete({ answer: "ok", agentId } as any);
+  }
+  const card = await agentsCard($);
+  expect(card).toContain("Opus 5.5 · main thread: ≈ $4.00");
+  expect(card).toContain("≈ $2.00");
+});
+
+const TURNS_OF_A = { at: NOW - 60_000, readings: [30, 32, 40].map((p) => ({ tokens: p * 10_000, window: 1_000_000, percent: p })), team: {} };
+
+test("a chat resumed in the same process gets its own numbers back, and the minute tick stays", async ($, on) => {
+  const host = appHost();
+  const clock = world(on, ZAI_ENV, { "turns:session-a": TURNS_OF_A }, undefined, host);
+  on("session.end", (_$: any, e: any) => ({ sessionId: e.sessionId }));
+  let context ={ tokens: 20_000, window: 1_000_000, percent: 2 };
+  on("session.usage", () => ({ value: { startedAt: NOW, context, rateLimits: [] } }));
+  const runs = codexbarRuns(on, () => ranWith(ZAI_USAGE));
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  await settled();
+  expect((await band($, "terminal")).texts).toContain("20k");
+  await ($ as any).session.end({ reason: "resume", sessionId: "session-1" } as any);
+  expect((await band($, "terminal")).texts).toContain("20k");
+  host.sessionId = "session-a";
+  context = { tokens: 400_000, window: 1_000_000, percent: 40 };
+  const { texts } = await band($, "terminal");
+  expect(texts).toContain("400k");
+  expect(texts).toContain("▲ +80k");
+  await advanceMinutes(clock, 1);
+  expect(runs.length).toBe(2);
+});
+
+test("a run nobody watches checks no limits until an app shows it", async ($, on) => {
+  const host = { ...appHost(), surfaces: [] as string[] };
+  const clock = world(on, ZAI_ENV, {}, undefined, host);
+  on("session.attach", (_$: any, e: any) => ({ clientId: e.clientId }));
+  withUsage(on, []);
+  const runs = codexbarRuns(on, () => ranWith(ZAI_USAGE));
+  let agentReads = 0;
+  on("agent.list", () => (agentReads++, { value: [{ id: "a1", description: "Review", type: "Plan", status: "running" }] }));
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  await advanceMinutes(clock, 2);
+  expect(runs.length).toBe(0);
+  expect(agentReads).toBe(1);
+  host.surfaces = ["desktop"];
+  await ($ as any).session.attach({ surface: "desktop", clientId: "window" } as any);
+  await settled();
+  expect(runs.length).toBe(1);
+  expect((await band($, "desktop")).texts).toContain("41%");
+});
+
+test("codexbar: a command that hangs is ended after 30 seconds and tried again", async ($, on) => {
+  const clock = world(on, ZAI_ENV);
+  withUsage(on, []);
+  let isHanging = true;
+  const runs = codexbarRuns(on, () => (isHanging ? "hangs" : ranWith(ZAI_USAGE)));
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  await settled();
+  isHanging = false;
+  await clock.advance(30_000);
+  await settled();
+  await clock.advance(30_000);
+  await settled();
+  expect(runs.length).toBe(2);
+  expect((await band($, "terminal")).texts).toContain("41%");
+});
+
+test("codexbar: CC Switch's database is read again only when it changed", async ($, on) => {
+  const clock = world(on, CCSWITCH_ENV);
+  withUsage(on, []);
+  let databaseTime = 1;
+  on("fs.stat", (_$: any, e: any) => ({ value: { size: 10, mtimeMs: e.path.endsWith("-wal") ? 1 : databaseTime, isFile: true, isDirectory: false } }));
+  let profile: unknown = COMMANDCODE_PROFILE;
+  const runs = ccswitch(on, { currentProviderClaude: "cc-1" }, () => profile, (provider) => usageOf(provider, provider === "deepseek" ? 67 : 41));
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  await settled();
+  await advanceMinutes(clock, 3);
+  expect(runs.queries().length).toBe(1);
+  profile = DEEPSEEK_PROFILE;
+  databaseTime = 2;
+  await advanceMinutes(clock, 1);
+  expect(runs.queries().length).toBe(2);
+  expect((await band($, "terminal")).texts).toContain("67%");
+});
+
+test("codexbar: a slow CC Switch database doesn't hold the session's start", async ($, on) => {
+  const clock = world(on, CCSWITCH_ENV);
+  withUsage(on, []);
+  on("fs.read", () => ({ value: "{}" }));
+  answerCommands(on, () => "hangs");
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  expect((await band($, "terminal")).texts).toContain("107k");
+  await clock.advance(5_000);
+});
+
+for (const status of ["idle", "waiting"]) {
+  test(`wake: an agent that is ${status} is read once a minute, not every 10 seconds`, async ($, on) => {
+    const { clock, counts } = countedWorld(on, () => [{ id: "t1", description: "Reviewer", type: "teammate", status }]);
+    withUsage(on, LIMITS);
+    await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+    await advanceMinutes(clock, 1);
+    const before = counts.agentList;
+    await advanceMinutes(clock, 5);
+    expect(counts.agentList - before).toBe(5);
+  });
+}

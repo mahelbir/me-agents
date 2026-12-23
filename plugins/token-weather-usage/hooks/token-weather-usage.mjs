@@ -416,7 +416,9 @@ let readings = [];
 // Each session's readings are kept in $.store, so the bars come back after a restart.
 const TURNS_PREFIX = "turns:";
 const TURNS_KEEP_MS = 8 * 24 * 3_600_000;
+const TURNS_SWEEP_KEY = "sweep:turns";
 let turnsKey = null;
+let hasConversationMoved = false;
 
 // ---------- Account limits ----------
 
@@ -524,7 +526,7 @@ let seenTtl = null;
 // at the input price minus the cache-read price.
 let savedUsd = 0;
 
-// Anthropic first-party list prices, USD per million tokens, as of 2026-11-09: input and cache
+// Anthropic first-party list prices, USD per million tokens, as of 2026-12-23: input and cache
 // read. Cache writes follow from input: 1.25× for the 5-minute lifetime, 2× for 1 hour; output
 // is 5× input for every model here (OUTPUT).
 // "over" holds the prices of prompts above "at" tokens, for a model priced by prompt size.
@@ -536,6 +538,7 @@ const PRICES = {
   "claude-mythos-5-1": { input: 10, read: 0.25 },
   "claude-fable-5": { input: 10, read: 1 },
   "claude-mythos-5": { input: 10, read: 1 },
+  "claude-opus-5-6": { input: 4, read: 0.2 },
   "claude-opus-5-5": { input: 4, read: 0.2 },
   "claude-opus-5": { input: 5, read: 0.5 },
   "claude-opus-4-8": { input: 5, read: 0.5 },
@@ -544,6 +547,7 @@ const PRICES = {
   "claude-opus-4-5": { input: 5, read: 0.5 },
   "claude-opus-4-1": { input: 15, read: 1.5 },
   "claude-opus-4": { input: 15, read: 1.5 },
+  "claude-sonnet-5-6": { input: 2, read: 0.1 },
   "claude-sonnet-5-5": { input: 2, read: 0.1 },
   "claude-sonnet-5": { input: 2, read: 0.2 },
   "claude-sonnet-4-6": { input: 3, read: 0.3 },
@@ -557,7 +561,7 @@ let cacheEnv = {};
 let wakeTimer = null;
 let wakeAt = 0;
 const AGENT_POLL_GAP = 10_000;
-const AGENT_ENDED = new Set(["completed", "failed", "killed"]);
+const AGENT_AT_WORK = new Set(["pending", "running"]);
 let cacheKey = "";
 
 // Session cost in dollars, as /cost totals it; null where the host keeps no ledger.
@@ -663,50 +667,30 @@ export function register(on, options) {
   codexbarChoice = typeof options?.codexbarProvider === "string" && options.codexbarProvider ? options.codexbarProvider : "auto";
 
   on("session.start", async ($, e, next) => {
-    ticker?.cancel();
-    cancelWake();
+    stopTimers();
     T = TEXT[await languageOf($, language)];
-    resetConversation();
     limits = { at: 0, list: [] };
     cacheEnv = await cacheEnvOf($);
-    pickLimitsSource(cacheEnv.isOfficialProvider ? null : await codexbarSourceOf($, cacheEnv));
-    turnsKey = TURNS_PREFIX + (await $.session.id());
-    await restoreTurns($);
-    const usage = await $.session.usage();
-    pushReading(usage.context);
-    cost = costOf(usage.cost);
-    if (cost === null) lastPrompt = null;
-    promptBase = cost;
-    promptBase5h = fiveHourOf(usage.rateLimits);
-    promptReset5h = fiveHourReset(usage.rateLimits);
-    agents = [];
-    agentsKey = "";
-    await refreshAgents($);
-    nameTeam();
-    // On start or reload the local reading may be stale (an idle session): the shared reading
-    // wins, and the local one is published only when none exists yet.
-    await adoptShared($);
-    if (!codexbarSource && limits.list.length === 0 && usage.rateLimits.length > 0) await shareLimits($, usage.rateLimits);
-    await refreshCodexbar($);
-    // Every minute: elapsed time moves on, and another session may have measured something newer.
-    ticker = $.clock.every(MINUTE, async () => {
-      await followRoutedProvider($);
-      await adoptShared($);
-      await refreshCodexbar($);
-      await refreshAgents($);
-      $.ui.invalidate("ui.render");
-      await scheduleWake($);
-    });
-    await scheduleWake($);
+    pickLimitsSource(null);
+    const { rateLimits } = await openConversation($);
+    if ((await surfacesOf($)).length > 0) await startLimits($, rateLimits);
     $.ui.invalidate("ui.render");
-    return next(e);
+    const sessionStart = await next(e);
+    void sweepTurns($);
+    return sessionStart;
+  });
+
+  on("session.attach", async ($, e, next) => {
+    const sessionAttach = await next(e);
+    if (!ticker) {
+      await startLimits($, (await $.session.usage()).rateLimits);
+      $.ui.invalidate("ui.render");
+    }
+    return sessionAttach;
   });
 
   on("session.end", async ($, e, next) => {
-    if (e.reason !== "clear") {
-      ticker?.cancel();
-      cancelWake();
-    } else {
+    if (e.reason === "clear") {
       resetConversation();
       cost = null;
       promptBase = null;
@@ -714,7 +698,8 @@ export function register(on, options) {
       agentsKey = "";
       turnsKey = null;
       $.ui.invalidate("ui.render");
-    }
+    } else if (e.reason === "resume") hasConversationMoved = true;
+    else stopTimers();
     return next(e);
   });
 
@@ -851,6 +836,7 @@ export function register(on, options) {
 
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
     const props = e.props ?? e;
+    if (hasConversationMoved) await followConversation($);
     if (props.hasSurvey || (readings.length === 0 && limits.list.length === 0)) return next(e);
     const elements = $.ui.resolve(e);
     const now = await $.clock.now();
@@ -883,27 +869,67 @@ async function languageOf($, choice) {
 
 // ---------- Turns: readings kept per session ----------
 
-// Restores this session's readings and cache, and deletes sessions idle for more than 8 days.
+async function openConversation($) {
+  resetConversation();
+  turnsKey = TURNS_PREFIX + (await $.session.id());
+  await restoreTurns($);
+  const usage = await $.session.usage();
+  pushReading(usage.context);
+  cost = costOf(usage.cost);
+  if (cost === null) lastPrompt = null;
+  promptBase = cost;
+  promptBase5h = fiveHourOf(usage.rateLimits);
+  promptReset5h = fiveHourReset(usage.rateLimits);
+  agents = [];
+  agentsKey = "";
+  await refreshAgents($);
+  nameTeam();
+  return usage;
+}
+
+async function followConversation($) {
+  if (turnsKey === TURNS_PREFIX + (await $.session.id())) return;
+  hasConversationMoved = false;
+  await openConversation($);
+  await scheduleWake($);
+}
+
+// Restores this session's readings and cache.
 async function restoreTurns($) {
-  const now = await $.clock.now();
   try {
-    for (const key of await $.store.keys()) {
-      if (!key.startsWith(TURNS_PREFIX)) continue;
-      const saved = await $.store.get(key);
-      if (key === turnsKey && saved && Array.isArray(saved.readings)) {
-        readings = saved.readings.filter((r) => r && r.window > 0).slice(-HISTORY);
-        if (saved.cache && Number.isFinite(saved.cache.at)) cache = saved.cache;
-        compacted = saved.compacted === true;
-        if (saved.seenTtl === "5m" || saved.seenTtl === "1h") seenTtl = saved.seenTtl;
-        if (Number.isFinite(saved.saved) && saved.saved >= 0) savedUsd = saved.saved;
-        if (Number.isFinite(saved.lastPrompt)) lastPrompt = saved.lastPrompt;
-        if (Number.isFinite(saved.lastPrompt5h)) lastPrompt5h = saved.lastPrompt5h;
-        if (saved.team && typeof saved.team === "object") team = saved.team;
-      } else if (!saved || !(now - saved.at < TURNS_KEEP_MS)) await $.store.delete(key);
-    }
+    const saved = await $.store.get(turnsKey);
+    if (!saved || !Array.isArray(saved.readings)) return;
+    readings = saved.readings.filter((r) => r && r.window > 0).slice(-HISTORY);
+    if (saved.cache && Number.isFinite(saved.cache.at)) cache = saved.cache;
+    compacted = saved.compacted === true;
+    if (saved.seenTtl === "5m" || saved.seenTtl === "1h") seenTtl = saved.seenTtl;
+    if (Number.isFinite(saved.saved) && saved.saved >= 0) savedUsd = saved.saved;
+    if (Number.isFinite(saved.lastPrompt)) lastPrompt = saved.lastPrompt;
+    if (Number.isFinite(saved.lastPrompt5h)) lastPrompt5h = saved.lastPrompt5h;
+    if (saved.team && typeof saved.team === "object") team = saved.team;
   } catch {
     // Unreadable store: the line starts from scratch.
   }
+}
+
+async function sweepTurns($) {
+  try {
+    const now = await $.clock.now();
+    const sweptAt = await $.store.get(TURNS_SWEEP_KEY);
+    if (now - sweptAt < DAY) return;
+    await $.store.set(TURNS_SWEEP_KEY, now);
+    for (const key of await $.store.keys()) {
+      if (!key.startsWith(TURNS_PREFIX) || key === turnsKey) continue;
+      const saved = await $.store.get(key);
+      if (!saved || !(now - saved.at < TURNS_KEEP_MS)) await $.store.delete(key);
+    }
+  } catch {}
+}
+
+function stopTimers() {
+  ticker?.cancel();
+  ticker = null;
+  cancelWake();
 }
 
 function resetConversation() {
@@ -994,8 +1020,43 @@ function pickLimitsSource(source) {
   week = [];
 }
 
+async function surfacesOf($) {
+  try {
+    return await $.session.surfaces();
+  } catch {
+    return [];
+  }
+}
+
+function isProviderRouted() {
+  return !cacheEnv.isOfficialProvider && isLoopbackUrl(urlOf(cacheEnv.baseUrl));
+}
+
+async function startLimits($, rateLimits) {
+  ticker?.cancel();
+  // Every minute: elapsed time moves on, and another session may have measured something newer.
+  ticker = $.clock.every(MINUTE, () => refreshBand($));
+  if (!cacheEnv.isOfficialProvider && !isProviderRouted()) pickLimitsSource(await codexbarSourceOf($, cacheEnv));
+  // On start or reload the local reading may be stale (an idle session): the shared reading
+  // wins, and the local one is published only when none exists yet.
+  await adoptShared($);
+  if (!codexbarSource && limits.list.length === 0 && rateLimits.length > 0) await shareLimits($, rateLimits);
+  if (isProviderRouted()) void refreshBand($);
+  else await refreshCodexbar($);
+  await scheduleWake($);
+}
+
+async function refreshBand($) {
+  await followRoutedProvider($);
+  await adoptShared($);
+  await refreshCodexbar($);
+  await refreshAgents($);
+  $.ui.invalidate("ui.render");
+  await scheduleWake($);
+}
+
 async function followRoutedProvider($) {
-  if (cacheEnv.isOfficialProvider || !isLoopbackUrl(urlOf(cacheEnv.baseUrl))) return;
+  if (!isProviderRouted()) return;
   const source = await codexbarSourceOf($, cacheEnv);
   if ((source?.scope ?? "") === (codexbarSource?.scope ?? "")) return;
   limits = { at: 0, list: [] };
@@ -1136,6 +1197,25 @@ function isCcswitchUrl(url, sessionToken) {
   return isLoopbackUrl(url) && (sessionToken === CCSWITCH_TOKEN_PLACEHOLDER || isPathOf(url.pathname, CCSWITCH_DESKTOP_PATH));
 }
 
+let ccswitchProfile = null;
+
+async function outputOf($, request, limitMs) {
+  const child = $.process.spawn(request);
+  const limitTimer = $.clock.after(limitMs, () => void child.return({ code: null, signal: null }));
+  let stdout = "";
+  try {
+    for await (const { stream, text } of child) if (stream === "stdout") stdout += text;
+  } finally {
+    limitTimer.cancel();
+  }
+  return stdout;
+}
+
+async function ccswitchStampOf($, databasePath, profileParts) {
+  const files = await Promise.all([databasePath, `${databasePath}-wal`].map((path) => $.fs.stat(path).catch(() => null)));
+  return files[0] ? JSON.stringify([...profileParts, ...files.map((file) => file && [file.mtimeMs, file.size])]) : "";
+}
+
 async function ccswitchUpstreamOf($, url, sessionToken) {
   if (!isCcswitchUrl(url, sessionToken)) return null;
   let home = "";
@@ -1154,16 +1234,19 @@ async function ccswitchUpstreamOf($, url, sessionToken) {
   } catch {
     currentId = "";
   }
-  const query = `SELECT settings_config FROM providers WHERE app_type = ${sqlText(app)} AND (id = ${sqlText(currentId)} OR is_current = 1) ORDER BY id = ${sqlText(currentId)} DESC LIMIT 1`;
-  let profileEnv;
-  try {
-    const run = await $.process.run(["sqlite3", "-readonly", "-json", `${dir}/cc-switch.db`, query], { timeoutMs: CCSWITCH_TIMEOUT });
-    if (run.exitCode !== 0) return null;
-    const [row] = JSON.parse(run.stdout || "[]");
-    profileEnv = JSON.parse(row?.settings_config ?? "null")?.env;
-  } catch {
-    return null;
+  const databasePath = `${dir}/cc-switch.db`;
+  const profileStamp = await ccswitchStampOf($, databasePath, [app, currentId]);
+  if (!profileStamp || profileStamp !== ccswitchProfile?.stamp) {
+    const query = `SELECT settings_config FROM providers WHERE app_type = ${sqlText(app)} AND (id = ${sqlText(currentId)} OR is_current = 1) ORDER BY id = ${sqlText(currentId)} DESC LIMIT 1`;
+    try {
+      const [row] = JSON.parse((await outputOf($, { argv: ["sqlite3", "-readonly", "-json", databasePath, query] }, CCSWITCH_TIMEOUT)) || "[]");
+      ccswitchProfile = { stamp: profileStamp, env: JSON.parse(row?.settings_config ?? "null")?.env };
+    } catch {
+      ccswitchProfile = null;
+      return null;
+    }
   }
+  const profileEnv = ccswitchProfile.env;
   const baseUrl = typeof profileEnv?.ANTHROPIC_BASE_URL === "string" ? profileEnv.ANTHROPIC_BASE_URL.trim() : "";
   if (!urlOf(baseUrl) || isLoopbackUrl(urlOf(baseUrl))) return null;
   const token = [profileEnv.ANTHROPIC_AUTH_TOKEN, profileEnv.ANTHROPIC_API_KEY].find((t) => typeof t === "string" && t.trim()) ?? "";
@@ -1241,13 +1324,13 @@ async function codexbarCommandsOf($) {
 async function fetchCodexbar($, source) {
   const argv = ["usage", "--provider", source.provider, ...(source.sourceMode ? ["--source", source.sourceMode] : []), "--format", "json"];
   for (const command of await codexbarCommandsOf($)) {
-    let run;
+    let usageText;
     try {
-      run = await $.process.run([command, ...argv], { env: source.env, timeoutMs: CODEXBAR_TIMEOUT });
+      usageText = await outputOf($, { argv: [command, ...argv], env: source.env }, CODEXBAR_TIMEOUT);
     } catch {
       continue;
     }
-    const reading = codexbarReadingOf(run.stdout, source.provider);
+    const reading = codexbarReadingOf(usageText, source.provider);
     const isRead = Boolean(reading && (reading.list.length > 0 || reading.balance));
     if (isRead && source === codexbarSource) {
       await shareLimits($, reading.list, reading.balance);
@@ -1719,7 +1802,11 @@ function cacheChangeDelay(now) {
 }
 
 function isAgentWatchNeeded() {
-  return activityDirty || listed.some((a) => !AGENT_ENDED.has(a.status)) || Object.values(runs).some((r) => r.to === null);
+  return (
+    activityDirty ||
+    listed.some((a) => AGENT_AT_WORK.has(a.status)) ||
+    Object.values(runs).some((r) => r.to === null && (r.busy > 0 || r.status !== "waiting"))
+  );
 }
 
 async function wake($) {
@@ -1733,6 +1820,7 @@ async function wake($) {
 }
 
 async function scheduleWake($) {
+  if (!ticker) return;
   try {
     const now = await $.clock.now();
     const delays = [cacheChangeDelay(now), isAgentWatchNeeded() ? AGENT_POLL_GAP : null].filter((delay) => delay !== null);
@@ -1850,13 +1938,12 @@ function teamSize() {
 function teamTip(now) {
   const list = Object.values(team);
   const lines = [T.team.title(teamSize(), agents.length)];
-  // What is known of each agent's cost, even one with an unpriced request: never the main thread's.
-  const agentsUsd = list.reduce((sum, a) => sum + a.usd, 0);
   const mainModel = cache?.model ?? "";
   // The main thread: the session's cost less its agents' (its own requests are not all seen here).
   if (cost !== null) {
-    const mainUsd = Math.max(0, cost - agentsUsd);
-    lines.push(T.team.line(T.team.main(modelName(mainModel) || "Claude"), approx(mainUsd), shareOf(mainUsd, cost)));
+    const mainLabel = T.team.main(modelName(mainModel) || "Claude");
+    const mainUsd = Math.max(0, cost - list.reduce((sum, a) => sum + a.usd, 0));
+    lines.push(list.every((a) => a.priced) ? T.team.line(mainLabel, approx(mainUsd), shareOf(mainUsd, cost)) : mainLabel);
   }
   const groups = new Map();
   for (const a of list) {

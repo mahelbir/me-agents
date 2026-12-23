@@ -13,7 +13,9 @@ limits and balances, and the CodexBar provider option; the provider behind
 CC Switch's local routing read from CC Switch's own files, and a local proxy's
 key never handed to CodexBar as a provider's key; dollar figures hidden
 behind another provider's address or for a model with no known price, and the
-cache share hidden until the provider reports cache tokens.
+cache share hidden until the provider reports cache tokens; the commands run in
+the background, and nothing run in a session no window shows; the figures of a
+session resumed in the same process read back.
 
 token-weather-usage includes code adapted from the Token Weather example mod
 (context weather, context tokens, recent turns chart) in

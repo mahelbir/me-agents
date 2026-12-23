@@ -33,6 +33,7 @@ function base(on: any) {
   mock.store(on, {});
   mock.env(on, {});
   on("session.id", () => ({ value: "session-1" }));
+  on("session.surfaces", () => ({ value: ["desktop"] }));
   on("session.start", (_$: any, e: any) => ({ cwd: e.cwd ?? "/tmp" }));
   on("ui.invalidate", () => ({ value: undefined }));
   on("session.usage", () => ({ value: { startedAt: NOW, context: { tokens: 107_000, window: 1_000_000, percent: 11 }, rateLimits: [] } }));
