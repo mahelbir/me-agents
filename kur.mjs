@@ -210,11 +210,36 @@ const agyCatalog = {
   retiredPluginIds: [],
 };
 const pluginApps = [
-  { appCommand: 'claude', listAppPlugins: listClaudePlugins, listMissingPluginIds: listMissingClaudePluginIds, installAppPlugins: installClaudePlugins },
-  { appCommand: 'codex', listAppPlugins: listCodexPlugins, listMissingPluginIds: listMissingCodexPluginIds, installAppPlugins: installCodexPlugins },
-  { appCommand: 'agy', listAppPlugins: listAgyPlugins, listMissingPluginIds: listMissingAgyPluginIds, installAppPlugins: installAgyPlugins },
-  { appCommand: 'opencode', listAppPlugins: listOpencodePlugins, listMissingPluginIds: listMissingOpencodePluginIds, installAppPlugins: installOpencodePlugins },
+  {
+    appCommand: 'claude',
+    updatablePluginIds: claudeCatalog.pluginIds,
+    listAppPlugins: listClaudePlugins,
+    listMissingPluginIds: listMissingClaudePluginIds,
+    installAppPlugins: installClaudePlugins,
+  },
+  {
+    appCommand: 'codex',
+    updatablePluginIds: codexCatalog.pluginIds,
+    listAppPlugins: listCodexPlugins,
+    listMissingPluginIds: listMissingCodexPluginIds,
+    installAppPlugins: installCodexPlugins,
+  },
+  {
+    appCommand: 'agy',
+    updatablePluginIds: agyCatalog.plugins.map(({ pluginId }) => pluginId),
+    listAppPlugins: listAgyPlugins,
+    listMissingPluginIds: listMissingAgyPluginIds,
+    installAppPlugins: installAgyPlugins,
+  },
+  {
+    appCommand: 'opencode',
+    updatablePluginIds: [],
+    listAppPlugins: listOpencodePlugins,
+    listMissingPluginIds: listMissingOpencodePluginIds,
+    installAppPlugins: installOpencodePlugins,
+  },
 ];
+const pluginUpdateStdio = ['inherit', 'pipe', 'inherit'];
 
 const windowsPathScript =
   "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')";
@@ -229,6 +254,7 @@ const answerOptions = [
     answerOptionName: 'claude-settings',
     answerOptionHelp: '~/.claude/settings.json içinde şablondan farklı ayarları şablonla değiştirir, no derse yalnızca eksikleri ekler',
   },
+  { answerOptionName: 'installed-plugins', answerOptionHelp: 'kurulu pluginleri günceller' },
   { answerOptionName: 'missing-plugins', answerOptionHelp: 'eksik pluginleri kurar' },
   { answerOptionName: 'missing-tools', answerOptionHelp: 'eksik araçları kurar' },
   { answerOptionName: 'repo-hooks', answerOptionHelp: "macOS'ta bu reponun git hook'larını açar, varsayılan yanıtı no" },
@@ -237,6 +263,7 @@ const answerOptions = [
 const answerOptionValues = ['yes', 'no'];
 
 const statusLabels = {
+  check: 'denetleniyor',
   error: 'hata',
   install: 'kuruluyor',
   keep: 'korundu',
@@ -552,15 +579,20 @@ function syncAgentReachChannels() {
   }
 }
 
-function readPluginCommandList(clientCommand, listArgs, listFieldName) {
-  const pluginCommandRun = runCommand([clientCommand, 'plugin', ...listArgs, '--json'], 'pipe');
+function readPluginCommandReply(clientCommand, pluginArgs, stdio = 'pipe') {
+  const pluginCommandRun = runCommand([clientCommand, 'plugin', ...pluginArgs, '--json'], stdio);
   if (pluginCommandRun.status !== 0) return null;
   try {
-    const pluginCommandReply = JSON.parse(pluginCommandRun.stdout);
-    return Array.isArray(pluginCommandReply) ? pluginCommandReply : pluginCommandReply[listFieldName] ?? [];
+    return JSON.parse(pluginCommandRun.stdout);
   } catch {
     return null;
   }
+}
+
+function readPluginCommandList(clientCommand, listArgs, listFieldName) {
+  const pluginCommandReply = readPluginCommandReply(clientCommand, listArgs);
+  if (!pluginCommandReply) return null;
+  return Array.isArray(pluginCommandReply) ? pluginCommandReply : pluginCommandReply[listFieldName] ?? [];
 }
 
 function listMarketplaces(clientCommand) {
@@ -586,6 +618,10 @@ function readPluginName(pluginId) {
   return pluginId.split('@')[0];
 }
 
+function readPluginMarketplaceName(pluginId) {
+  return pluginId.split('@')[1];
+}
+
 function addMarketplaces(clientCommand, marketplaces) {
   const addedMarketplaces = listMarketplaces(clientCommand);
   if (!addedMarketplaces) {
@@ -602,6 +638,22 @@ function addMarketplaces(clientCommand, marketplaces) {
     printStatus('install', marketplaceLabel);
     if (runCommand([clientCommand, 'plugin', 'marketplace', 'add', marketplaceSource]).status !== 0) reportInstallFailure(`${marketplaceLabel} eklenemedi`);
   }
+}
+
+function refreshMarketplaces(clientCommand, refreshVerb, marketplaceNames) {
+  for (const marketplaceName of new Set(marketplaceNames)) {
+    const marketplaceLabel = `${clientCommand} marketplace ${marketplaceName}`;
+    printStatus('check', marketplaceLabel);
+    const refreshRun = runCommand([clientCommand, 'plugin', 'marketplace', refreshVerb, marketplaceName, '--json'], pluginUpdateStdio);
+    if (refreshRun.status !== 0) reportInstallFailure(`${marketplaceLabel} güncellenemedi`);
+  }
+}
+
+function reportPluginUpdate(pluginLabel, installedVersion, updatedVersion) {
+  const isUpdated = installedVersion !== updatedVersion;
+  if (isUpdated) printStatus('update', `${pluginLabel} ${installedVersion} -> ${updatedVersion}`);
+  else printStatus('ok', pluginLabel);
+  return isUpdated;
 }
 
 function installPlugin(pluginLabel, isInstalled, installCommand) {
@@ -642,14 +694,31 @@ function listMissingClaudePluginIds(claudePlugins) {
   return claudeCatalog.pluginIds.filter((pluginId) => !installedPluginNames.has(readPluginName(pluginId)));
 }
 
-async function installClaudePlugins(claudePlugins, isInstallApproved) {
+function updateClaudePlugin(pluginId) {
+  const pluginLabel = `claude ${pluginId}`;
+  const updateReply = readPluginCommandReply('claude', ['update', pluginId, '--scope', 'user'], pluginUpdateStdio);
+  if (updateReply) return reportPluginUpdate(pluginLabel, updateReply.oldVersion, updateReply.newVersion);
+  reportInstallFailure(`${pluginLabel} güncellenemedi`);
+  return false;
+}
+
+function updateClaudePlugins(pluginIds) {
+  refreshMarketplaces('claude', 'update', pluginIds.map(readPluginMarketplaceName));
+  const updatedPluginIds = pluginIds.filter(updateClaudePlugin);
+  if (updatedPluginIds.length > 0) setupNotes.push('claude: güncellenen pluginler yüklensin diye açık sohbetleri yeniden başlat');
+}
+
+async function installClaudePlugins(claudePlugins, isInstallApproved, isUpdateApproved) {
   const missingPluginIds = listMissingClaudePluginIds(claudePlugins);
   if (isInstallApproved) addMarketplaces('claude', claudeCatalog.marketplaces);
   const installedPluginIds = claudePlugins.map((claudePlugin) => claudePlugin.id);
   await removeRetiredPlugins('claude', claudeCatalog.retiredPluginIds, installedPluginIds, removeClaudePlugin);
+  const catalogPluginNames = claudeCatalog.pluginIds.map(readPluginName);
+  if (isUpdateApproved) updateClaudePlugins(installedPluginIds.filter((pluginId) => catalogPluginNames.includes(readPluginName(pluginId))));
   for (const pluginId of claudeCatalog.pluginIds) {
     const isInstalled = !missingPluginIds.includes(pluginId);
-    if (isInstalled || isInstallApproved) installPlugin(`claude ${pluginId}`, isInstalled, ['claude', 'plugin', 'install', pluginId, '--scope', 'user']);
+    if (isInstalled ? isUpdateApproved : !isInstallApproved) continue;
+    installPlugin(`claude ${pluginId}`, isInstalled, ['claude', 'plugin', 'install', pluginId, '--scope', 'user']);
   }
 }
 
@@ -657,8 +726,9 @@ function readCodexConfigText() {
   return existsSync(codexConfigPath) ? readFileSync(codexConfigPath, 'utf8') : '';
 }
 
-function noteCodexHookReview(pluginId) {
-  if (!codexHookPluginIds.includes(pluginId) || readCodexConfigText().includes(`[hooks.state."${pluginId}:`)) return;
+function noteCodexHookReview(pluginId, isUpdated) {
+  if (!codexHookPluginIds.includes(pluginId)) return;
+  if (!isUpdated && readCodexConfigText().includes(`[hooks.state."${pluginId}:`)) return;
   setupNotes.push(`codex ${pluginId}: ChatGPT uygulamasında Settings > Hooks sayfasını aç, bu pluginin hook'unu onayla`);
 }
 
@@ -682,13 +752,50 @@ function listMissingCodexPluginIds(codexPlugins) {
   return codexCatalog.pluginIds.filter((pluginId) => !installedPluginIds.includes(pluginId) && listCodexPluginCopyIds(codexPlugins, pluginId).length === 0);
 }
 
-async function installCodexPlugins(codexPlugins, isInstallApproved) {
+function isCodexPluginLocal(codexPlugin) {
+  return codexPlugin.marketplaceSource?.sourceType === 'local';
+}
+
+function upgradeCodexMarketplaces(codexPlugins) {
+  const upgradablePlugins = codexPlugins.filter((codexPlugin) => codexCatalog.pluginIds.includes(codexPlugin.pluginId) && !isCodexPluginLocal(codexPlugin));
+  if (upgradablePlugins.length === 0) return codexPlugins;
+  refreshMarketplaces('codex', 'upgrade', upgradablePlugins.map((codexPlugin) => codexPlugin.marketplaceName));
+  return listCodexPlugins() ?? codexPlugins;
+}
+
+function updateCodexPlugin(codexPlugin, upgradedPlugins) {
+  const { pluginId, version: installedVersion } = codexPlugin;
+  const pluginLabel = `codex ${pluginId}`;
+  if (!isCodexPluginLocal(codexPlugin)) {
+    const upgradedPlugin = upgradedPlugins.find((candidatePlugin) => candidatePlugin.pluginId === pluginId) ?? codexPlugin;
+    return reportPluginUpdate(pluginLabel, installedVersion, upgradedPlugin.version);
+  }
+  const sourceManifestPath = join(codexPlugin.source.path, '.claude-plugin', 'plugin.json');
+  if (!existsSync(sourceManifestPath)) {
+    reportInstallFailure(`${pluginLabel} güncellenemedi, ${sourceManifestPath} yok`);
+    return false;
+  }
+  const { version: sourceVersion } = readJsonFile(sourceManifestPath);
+  if (sourceVersion === installedVersion) return reportPluginUpdate(pluginLabel, installedVersion, sourceVersion);
+  if (codexPlugin.enabled === false) {
+    printStatus('keep', `${pluginLabel} ${installedVersion}, kapalı olduğu için güncellenmedi`);
+    return false;
+  }
+  const addReply = readPluginCommandReply('codex', ['add', pluginId], pluginUpdateStdio);
+  if (addReply) return reportPluginUpdate(pluginLabel, installedVersion, addReply.version);
+  reportInstallFailure(`${pluginLabel} güncellenemedi`);
+  return false;
+}
+
+async function installCodexPlugins(codexPlugins, isInstallApproved, isUpdateApproved) {
   const missingPluginIds = listMissingCodexPluginIds(codexPlugins);
   const installedPluginIds = codexPlugins.map((codexPlugin) => codexPlugin.pluginId);
   await removeRetiredPlugins('codex', codexCatalog.retiredPluginIds, installedPluginIds, removeCodexPlugin);
+  const upgradedPlugins = isUpdateApproved ? upgradeCodexMarketplaces(codexPlugins) : codexPlugins;
   for (const pluginId of codexCatalog.pluginIds) {
     if (!isInstallApproved && missingPluginIds.includes(pluginId)) continue;
-    const isInstalled = installedPluginIds.includes(pluginId);
+    const installedPlugin = codexPlugins.find((codexPlugin) => codexPlugin.pluginId === pluginId);
+    const isInstalled = Boolean(installedPlugin);
     const copyPluginIds = listCodexPluginCopyIds(codexPlugins, pluginId);
     const copyPluginsText = copyPluginIds.join(', ');
     if (copyPluginIds.length > 0 && !(await askYesNo(`codex ${copyPluginsText} kaldırılıp yerine ${pluginId} kurulsun mu?`, 'retired-plugins'))) {
@@ -697,9 +804,11 @@ async function installCodexPlugins(codexPlugins, isInstallApproved) {
     }
     const pluginMarketplaces = codexCatalog.marketplaces.filter(({ marketplaceName }) => pluginId.endsWith(`@${marketplaceName}`));
     if (!isInstalled) addMarketplaces('codex', pluginMarketplaces);
-    if (!installPlugin(`codex ${pluginId}`, isInstalled, ['codex', 'plugin', 'add', pluginId])) continue;
+    const isUpdatable = isInstalled && isUpdateApproved;
+    if (!isUpdatable && !installPlugin(`codex ${pluginId}`, isInstalled, ['codex', 'plugin', 'add', pluginId])) continue;
+    const isUpdated = isUpdatable && updateCodexPlugin(installedPlugin, upgradedPlugins);
     copyPluginIds.forEach(removeCodexPlugin);
-    noteCodexHookReview(pluginId);
+    noteCodexHookReview(pluginId, isUpdated);
   }
 }
 
@@ -708,13 +817,14 @@ function listMissingAgyPluginIds(agyPlugins) {
   return agyCatalog.plugins.map(({ pluginId }) => pluginId).filter((pluginId) => !installedPluginIds.includes(pluginId));
 }
 
-async function installAgyPlugins(agyPlugins, isInstallApproved) {
+async function installAgyPlugins(agyPlugins, isInstallApproved, isUpdateApproved) {
   const missingPluginIds = listMissingAgyPluginIds(agyPlugins);
   const installedPluginIds = agyPlugins.map((agyPlugin) => agyPlugin.name);
   await removeRetiredPlugins('agy', agyCatalog.retiredPluginIds, installedPluginIds, removeAgyPlugin);
   for (const { pluginId, pluginSource } of agyCatalog.plugins) {
-    if (!isInstallApproved && missingPluginIds.includes(pluginId)) continue;
-    installPlugin(`agy ${pluginId}`, false, ['agy', 'plugin', 'install', pluginSource]);
+    const isInstalled = !missingPluginIds.includes(pluginId);
+    if (!isInstalled && !isInstallApproved) continue;
+    installPlugin(`agy ${pluginId}`, isInstalled && !isUpdateApproved, ['agy', 'plugin', 'install', pluginSource]);
   }
   linkT3AgyPlugins();
 }
@@ -746,14 +856,16 @@ async function installOpencodePlugins(opencodePluginNames, isInstallApproved) {
   }
 }
 
-function readPluginPlan({ appCommand, listAppPlugins, listMissingPluginIds, installAppPlugins }) {
+function readPluginPlan({ appCommand, updatablePluginIds, listAppPlugins, listMissingPluginIds, installAppPlugins }) {
   if (!isAppPresent(appCommand, `${appCommand} pluginleri`)) return null;
   const appPlugins = listAppPlugins();
   if (!appPlugins) {
     reportInstallFailure(`${appCommand} plugin listesi okunamadı`);
     return null;
   }
-  return { appCommand, appPlugins, installAppPlugins, missingPluginIds: listMissingPluginIds(appPlugins) };
+  const missingPluginIds = listMissingPluginIds(appPlugins);
+  const isUpdatable = updatablePluginIds.some((pluginId) => !missingPluginIds.includes(pluginId));
+  return { appCommand, appPlugins, installAppPlugins, missingPluginIds, isUpdatable };
 }
 
 async function installPlugins() {
@@ -764,7 +876,12 @@ async function installPlugins() {
     .join('; ');
   const isInstallApproved = missingPluginsText === '' || (await askYesNo(`Eksik pluginler: ${missingPluginsText}. Kurulsun mu?`, 'missing-plugins'));
   if (!isInstallApproved) setupNotes.push(`Eksik pluginler kurulmadı (${missingPluginsText}), kurmak için bu scripti yeniden çalıştır`);
-  for (const { appPlugins, installAppPlugins } of pluginPlans) await installAppPlugins(appPlugins, isInstallApproved);
+  const updatableAppsText = pluginPlans
+    .filter(({ isUpdatable }) => isUpdatable)
+    .map(({ appCommand }) => appCommand)
+    .join(', ');
+  const isUpdateApproved = updatableAppsText !== '' && (await askYesNo(`Kurulu pluginler güncellensin mi (${updatableAppsText})?`, 'installed-plugins'));
+  for (const { appPlugins, installAppPlugins } of pluginPlans) await installAppPlugins(appPlugins, isInstallApproved, isUpdateApproved);
 }
 
 function isPlainObject(settingValue) {
@@ -875,14 +992,15 @@ function formatHelpText() {
     'Kullanım: node kur.mjs [seçenekler]',
     '',
     'Makineyi kurar, defalarca çalıştırmak güvenlidir. kit/ klasörünü bağlar, ayar şablonlarını uygular,',
-    'eksik araçları ve pluginleri kurar, agent-reach kanallarını listesiyle eşitler, elle yapılacak adımları en sonda yazar.',
+    'eksik araçları ve pluginleri kurar, kurulu pluginleri günceller, agent-reach kanallarını listesiyle eşitler,',
+    'elle yapılacak adımları en sonda yazar.',
     'codex komutu yoksa ChatGPT uygulamasının içindekini ~/.local/bin klasörüne bağlar.',
     'claude, codex ve agy komutlarından hangisi varsa onun kendi plugin listesini kurar, olmayanı atlar.',
     'claude yoksa Claude ayar şablonunu ve LSP araçlarını da atlar.',
     '',
     'Bir şey kurmadan, kaldırmadan ya da var olan bir değeri değiştirmeden önce Y/n diye sorar. Terminal yoksa',
     "(örneğin onu bir ajan çalıştırıyorsa) soramaz ve yes sayar. Yalnızca repo-hooks sorusunun varsayılanı no'dur.",
-    "agent-reach kanallarını eşitlerken ve agy'de kurulu pluginleri yenilerken sormaz.",
+    'agent-reach kanallarını eşitlerken sormaz.',
     'Bir soruyu önceden yanıtlamak için seçeneğini ver:',
     '',
     ...helpRows.map(([helpOptionText, helpDescription]) => `  ${helpOptionText.padEnd(helpColumnWidth)}  ${helpDescription}`),

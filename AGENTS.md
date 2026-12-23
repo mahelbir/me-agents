@@ -87,10 +87,13 @@ When the user requests a new skill, decide where to create it based on scope:
   each app's settings template in `kit/` into that app's settings file, leaving keys the template lacks alone and
   waiting while the app runs; installs each missing command-line tool that has an install command in its lists once that
   command's installer and the tool's prerequisites are on the machine, and prints a manual step last for every other
-  missing tool, package manager, unfinished setup and desktop app; then installs plugins app by app. Claude Code, Codex
+  missing tool, package manager, unfinished setup and desktop app; then installs the missing plugins and updates the
+  installed ones, app by app. Claude Code, Codex
   and Antigravity each have their own catalog of plugins to install and retired plugins to uninstall, with the
   marketplaces those need, and an app whose command is missing is skipped; without `claude`, its settings template and
-  the language servers are skipped too.
+  the language servers are skipped too. Codex has no update command for a single plugin: upgrading a Git marketplace
+  updates its plugins, while a plugin from a local marketplace is added again, which turns a disabled one back on, so
+  the script leaves a disabled one as it is.
   Every mod goes into Claude Code's catalog, into Codex's or Antigravity's too when it has that app's manifest, and
   every other plugin that ships hooks into all of them, all found from the folders. The ones in Antigravity are also
   linked into T3 Code's Antigravity profiles, which load no plugin of the user's. A mod with an OpenCode manifest is
