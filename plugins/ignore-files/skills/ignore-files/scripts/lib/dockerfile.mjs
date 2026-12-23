@@ -103,7 +103,7 @@ export function convertDockerPatternToRegex(pattern) {
   return new RegExp(`^${regexSource}$`);
 }
 
-function cleanDockerPattern(pattern) {
+export function cleanDockerPattern(pattern) {
   const cleanedPattern = posix.normalize(pattern.trim()).replace(/^\/+/, '').replace(/\/+$/, '');
   return cleanedPattern === '.' ? '' : cleanedPattern;
 }
@@ -169,11 +169,15 @@ function createSamplePath(pattern) {
     .replace(/[*?]+/g, 'x');
 }
 
+export function createLineMatcher(dockerignoreLines) {
+  const isExcluded = createDockerMatcher(dockerignoreLines);
+  return (line) => {
+    const pattern = cleanDockerPattern(line.replace(/^!/, ''));
+    return pattern !== '' && isExcluded(createSamplePath(pattern));
+  };
+}
+
 export function findSecretReincludes(dockerignoreLines, secretLines) {
-  const isSecret = createDockerMatcher(secretLines);
-  return dockerignoreLines.filter((line) => {
-    if (!line.startsWith('!')) return false;
-    const pattern = cleanDockerPattern(line.slice(1));
-    return pattern !== '' && isSecret(createSamplePath(pattern));
-  });
+  const isSecretLine = createLineMatcher(secretLines);
+  return dockerignoreLines.filter((line) => line.startsWith('!') && isSecretLine(line));
 }

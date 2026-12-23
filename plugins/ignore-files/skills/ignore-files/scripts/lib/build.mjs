@@ -1,4 +1,10 @@
-import { createDockerMatcher, findBlockedCopySources, findCopyReincludes, findSecretReincludes } from './dockerfile.mjs';
+import {
+  createDockerMatcher,
+  createLineMatcher,
+  findBlockedCopySources,
+  findCopyReincludes,
+  findSecretReincludes,
+} from './dockerfile.mjs';
 import { parseIgnoreFile, renderIgnoreFile } from './ignore-file.mjs';
 import {
   cleanIgnoreLines,
@@ -8,6 +14,7 @@ import {
   normalizeGitignoreLine,
   subtractLines,
 } from './lines.mjs';
+import { createLocalFolderLine } from './local-folders.mjs';
 import { readTemplateBaseKey } from './templates.mjs';
 
 export function readKeyCategory(templateKey, detectConfig) {
@@ -171,6 +178,18 @@ function resolveProjectLines(parsedFile, knownLines, retiredLines, normalizeLine
   return subtractLines(subtractLines(parsedFile.candidateLines, knownLines, normalizeLine), retiredLines);
 }
 
+function parseFileWithoutLines(fileText, removedLines) {
+  const isRemovedLine = createLineMatcher(removedLines);
+  const removeLines = (lines) => lines?.filter((line) => !isRemovedLine(line));
+  const parsedFile = parseIgnoreFile(fileText);
+  return {
+    ...parsedFile,
+    projectLines: removeLines(parsedFile.projectLines),
+    overrideLines: removeLines(parsedFile.overrideLines),
+    candidateLines: removeLines(parsedFile.candidateLines),
+  };
+}
+
 export function buildPrettierignoreFile(prettierignoreText, skillData) {
   const prettierignoreParsed = parseIgnoreFile(prettierignoreText);
   const headSections = dedupeSections(
@@ -190,10 +209,19 @@ export function buildPrettierignoreFile(prettierignoreText, skillData) {
   };
 }
 
-export function buildIgnoreFiles({ templateKeys, detectedAgentKeys = [], existingTexts, dockerfiles, skillData, templateCatalog }) {
-  const gitignoreParsed = parseIgnoreFile(existingTexts.gitignore);
-  const dockerignoreParsed = parseIgnoreFile(existingTexts.dockerignore);
+export function buildIgnoreFiles({
+  templateKeys,
+  detectedAgentKeys = [],
+  localFolders = [],
+  existingTexts,
+  dockerfiles,
+  skillData,
+  templateCatalog,
+}) {
   const { commonLists, retiredLines } = skillData;
+  const closingGuardLines = localFolders.map(createLocalFolderLine);
+  const gitignoreParsed = parseFileWithoutLines(existingTexts.gitignore, closingGuardLines);
+  const dockerignoreParsed = parseFileWithoutLines(existingTexts.dockerignore, closingGuardLines);
   const dockerSecretLines = dedupeLines([...commonLists.secrets, ...skillData.dockerLists.secrets]);
 
   const gitignoreGuardSections = dedupeSections([commonLists.secrets, commonLists.placeholders], normalizeGitignoreLine);
@@ -263,6 +291,7 @@ export function buildIgnoreFiles({ templateKeys, detectedAgentKeys = [], existin
     ...dockerignoreProjectLines,
     ...dockerignoreGuardSections.flat(),
     ...dockerignoreOverrideLines,
+    ...closingGuardLines,
   ]);
 
   return {
@@ -277,6 +306,7 @@ export function buildIgnoreFiles({ templateKeys, detectedAgentKeys = [], existin
         projectLines: gitignoreProjectLines,
         guardSections: gitignoreGuardSections,
         overrideLines: gitignoreOverrideLines,
+        closingGuardLines,
       }),
     },
     dockerignore: {
@@ -290,6 +320,7 @@ export function buildIgnoreFiles({ templateKeys, detectedAgentKeys = [], existin
         projectLines: dockerignoreProjectLines,
         guardSections: dockerignoreGuardSections,
         overrideLines: dockerignoreOverrideLines,
+        closingGuardLines,
       }),
     },
     copyReincludes,

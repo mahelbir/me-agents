@@ -7,16 +7,18 @@ import { readKeyCategory, resolveTemplateKeys, buildIgnoreFiles, buildPrettierig
 import { loadSkillData } from './lib/skill-data.mjs';
 import { parseIgnoreFile } from './lib/ignore-file.mjs';
 import { cleanIgnoreLines } from './lib/lines.mjs';
+import { hasLocalFolderLine, normalizeLocalFolder } from './lib/local-folders.mjs';
 import { findProjectRoot, runGit, scanProject } from './lib/project.mjs';
 import { createTemplateCatalog, fetchGithubTemplates, loadToptalTemplates } from './lib/templates.mjs';
 
 const usageText = `Usage:
   node ignore-files.mjs plan [--root <dir>]
-  node ignore-files.mjs preview --target <targets> --ide <keys|none> --agents <keys|all|none> [--add <keys>] [--remove <keys>] [--root <dir>]
-  node ignore-files.mjs apply --target <targets> --ide <keys|none> --agents <keys|all|none> [--add <keys>] [--remove <keys>] [--root <dir>] [--out <dir>]
+  node ignore-files.mjs preview --target <targets> --ide <keys|none> --agents <keys|all|none> --local-folders <folders|none> [--add <keys>] [--remove <keys>] [--root <dir>]
+  node ignore-files.mjs apply --target <targets> --ide <keys|none> --agents <keys|all|none> --local-folders <folders|none> [--add <keys>] [--remove <keys>] [--root <dir>] [--out <dir>]
 
   <targets> is one or more of git, docker and prettier, joined with commas.
-  --ide and --agents are required unless the target is prettier alone.`;
+  <folders> is one or more folder paths that never leave this machine, joined with commas.
+  --ide, --agents and --local-folders are required unless the target is prettier alone.`;
 const reportLineLimit = 20;
 const trackedPathLimit = 50;
 const ignoreFileNames = { gitignore: '.gitignore', dockerignore: '.dockerignore', prettierignore: '.prettierignore' };
@@ -31,12 +33,25 @@ function readOptionalText(filePath) {
   }
 }
 
-function parseKeyOption(optionText) {
+function parseListOption(optionText) {
   if (optionText === undefined || optionText.trim().toLowerCase() === 'none') return [];
   return optionText
     .split(',')
-    .map((templateKey) => templateKey.trim().toLowerCase())
+    .map((optionEntry) => optionEntry.trim())
     .filter(Boolean);
+}
+
+function parseKeyOption(optionText) {
+  return parseListOption(optionText).map((templateKey) => templateKey.toLowerCase());
+}
+
+function parseLocalFolderOption(optionText) {
+  const folderTexts = parseListOption(optionText);
+  const invalidTexts = folderTexts.filter((folderText) => normalizeLocalFolder(folderText) === undefined);
+  if (invalidTexts.length > 0) {
+    throw new UsageError(`--local-folders got something that is not a folder path inside the project: ${invalidTexts.join(', ')}`);
+  }
+  return [...new Set(folderTexts.map(normalizeLocalFolder))];
 }
 
 function parseTargetOption(targetText) {
@@ -51,6 +66,21 @@ function readExistingTexts(projectRoot) {
   return Object.fromEntries(
     Object.entries(ignoreFileNames).map(([fileName, filePath]) => [fileName, readOptionalText(join(projectRoot, filePath))]),
   );
+}
+
+function buildLocalFolderOptions(localFolderMatches, parsedFiles) {
+  const previousFolders = parsedFiles.flatMap((parsedFile) => parsedFile.localFolders);
+  const writtenLines = parsedFiles.flatMap((parsedFile) => [
+    ...(parsedFile.projectLines ?? []),
+    ...parsedFile.overrideLines,
+    ...parsedFile.candidateLines,
+  ]);
+  const localFolders = new Set([...localFolderMatches.map((folderMatch) => folderMatch.key), ...previousFolders]);
+  return [...localFolders].map((localFolder) => ({
+    key: localFolder,
+    evidence: localFolderMatches.find((folderMatch) => folderMatch.key === localFolder)?.evidence ?? null,
+    isPrevious: previousFolders.includes(localFolder) || hasLocalFolderLine(writtenLines, localFolder),
+  }));
 }
 
 function buildPlanReport(projectRoot, skillData) {
@@ -99,7 +129,8 @@ function buildPlanReport(projectRoot, skillData) {
     ),
     ideOptions,
     agentOptions,
-    prettier: projectScan.prettierMatch,
+    localFolderOptions: buildLocalFolderOptions(projectScan.localFolderMatches, [gitignoreParsed, dockerignoreParsed]),
+    prettier:projectScan.prettierMatch,
     dockerfiles: projectScan.dockerfilePaths,
     composeFiles: projectScan.composeFilePaths,
     nestedIgnoreFiles: projectScan.nestedIgnorePaths,
@@ -138,6 +169,10 @@ function quoteShellPath(filePath) {
 async function buildTemplateFiles({ projectRoot, options, projectScan, existingTexts, skillData }) {
   if (options.ide === undefined) throw new UsageError('--ide is required: pass the chosen IDE keys, or none');
   if (options.agents === undefined) throw new UsageError('--agents is required: pass the chosen AI work keys, or none');
+  if (options['local-folders'] === undefined) {
+    throw new UsageError('--local-folders is required: pass the chosen local folders, or none');
+  }
+  const localFolders = parseLocalFolderOption(options['local-folders']);
 
   const previousKeys = [
     ...new Set([
@@ -176,6 +211,7 @@ async function buildTemplateFiles({ projectRoot, options, projectScan, existingT
   const templateFiles = buildIgnoreFiles({
     templateKeys: keyResolution.templateKeys,
     detectedAgentKeys: projectScan.agentMatches.filter((agentMatch) => agentMatch.evidence).map((agentMatch) => agentMatch.key),
+    localFolders,
     existingTexts,
     dockerfiles,
     skillData,
@@ -275,6 +311,7 @@ try {
       target: { type: 'string' },
       ide: { type: 'string' },
       agents: { type: 'string' },
+      'local-folders': { type: 'string' },
       add: { type: 'string' },
       remove: { type: 'string' },
       out: { type: 'string' },

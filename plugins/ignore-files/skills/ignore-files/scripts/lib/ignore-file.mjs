@@ -1,4 +1,5 @@
 import { cleanIgnoreLines, splitText } from './lines.mjs';
+import { readLocalFolder } from './local-folders.mjs';
 
 export const managedMarkerPrefix = '# ignore-files:';
 export const projectMarkerLine = '# ignore-files: project';
@@ -24,32 +25,37 @@ function isHeaderLine(line) {
 }
 
 function parseManagedFile(fileLines, headerIndex) {
-  const blockLines = { project: [], override: [] };
+  const blockLines = { project: [], override: [], closingGuard: [] };
   let blockName = 'project';
   let hasGuard = false;
   fileLines.forEach((line, index) => {
     const trimmedLine = line.trim();
-    if (index === headerIndex || trimmedLine === guardMarkerLine) {
-      hasGuard ||= trimmedLine === guardMarkerLine;
+    if (index === headerIndex) {
       blockName = 'managed';
+    } else if (trimmedLine === guardMarkerLine) {
+      blockName = hasGuard ? 'closingGuard' : 'managed';
+      hasGuard = true;
     } else if (trimmedLine === projectMarkerLine) {
       blockName = hasGuard ? 'override' : 'project';
     } else if (blockName !== 'managed') {
       blockLines[blockName].push(line);
     }
   });
+  const closingGuardLines = cleanIgnoreLines(blockLines.closingGuard.join('\n'));
+  const appendedLines = closingGuardLines.filter((line) => readLocalFolder(line) === undefined);
   return {
     fileState: 'managed',
     previousKeys: parseTemplateKeyList(fileLines[headerIndex].trim().slice(managedMarkerPrefix.length)),
     projectLines: cleanIgnoreLines(blockLines.project.join('\n')),
-    overrideLines: cleanIgnoreLines(blockLines.override.join('\n')),
+    overrideLines: [...cleanIgnoreLines(blockLines.override.join('\n')), ...appendedLines],
+    localFolders: closingGuardLines.map(readLocalFolder).filter(Boolean),
     candidateLines: [],
   };
 }
 
 export function parseIgnoreFile(fileText) {
   if (fileText === undefined) {
-    return { fileState: 'missing', previousKeys: [], projectLines: [], overrideLines: [], candidateLines: [] };
+    return { fileState: 'missing', previousKeys: [], projectLines: [], overrideLines: [], localFolders: [], candidateLines: [] };
   }
   const fileLines = splitText(fileText);
   const headerIndex = fileLines.findIndex(isHeaderLine);
@@ -72,6 +78,7 @@ export function parseIgnoreFile(fileText) {
     previousKeys: [...new Set(toptalKeys)],
     projectLines: undefined,
     overrideLines: [],
+    localFolders: [],
     candidateLines: cleanIgnoreLines((hasClosedToptalBlock ? outsideLines : fileLines).join('\n')),
   };
 }
@@ -82,11 +89,19 @@ function joinSections(sections) {
     .flatMap((section, index) => (index === 0 ? section : ['', ...section]));
 }
 
-export function renderIgnoreFile({ templateKeys, headSections, projectLines, guardSections = [], overrideLines = [] }) {
+export function renderIgnoreFile({
+  templateKeys,
+  headSections,
+  projectLines,
+  guardSections = [],
+  overrideLines = [],
+  closingGuardLines = [],
+}) {
   const guardLines =
     guardSections.length > 0
       ? ['', guardMarkerLine, ...joinSections(guardSections), '', projectMarkerLine, ...overrideLines]
       : [];
+  const closingLines = closingGuardLines.length > 0 ? ['', guardMarkerLine, ...closingGuardLines] : [];
   const fileLines = [
     `${managedMarkerPrefix} ${templateKeys.join(',')}`,
     ...joinSections(headSections),
@@ -94,6 +109,7 @@ export function renderIgnoreFile({ templateKeys, headSections, projectLines, gua
     projectMarkerLine,
     ...projectLines,
     ...guardLines,
+    ...closingLines,
   ];
   return `${fileLines.join('\n')}\n`;
 }

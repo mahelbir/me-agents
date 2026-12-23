@@ -14,8 +14,12 @@ const templateCatalog = createFixtureCatalog();
 const nodeKeys = ['linux', 'macos', 'windows', 'jetbrains+all', 'dotenv', 'node'];
 const noDockerfiles = [];
 
-function buildFor(existingTexts, templateKeys = nodeKeys, dockerfiles = noDockerfiles) {
-  return buildIgnoreFiles({ templateKeys, existingTexts, dockerfiles, skillData, templateCatalog });
+function buildFor(existingTexts, templateKeys = nodeKeys, dockerfiles = noDockerfiles, localFolders = []) {
+  return buildIgnoreFiles({ templateKeys, localFolders, existingTexts, dockerfiles, skillData, templateCatalog });
+}
+
+function buildWithFolders(existingTexts, localFolders, dockerfiles = noDockerfiles) {
+  return buildFor(existingTexts, nodeKeys, dockerfiles, localFolders);
 }
 
 function readLinesAfterBlanks(fileText) {
@@ -36,6 +40,73 @@ test('placeholder files stay in a content-ignored folder in git and Docker, but 
   assert.deepEqual(builtFiles.dockerignore.projectLines, ['/storage/*/*', '!/storage/*/.gitkeep']);
   const gitignoreLines = builtFiles.gitignore.text.split('\n');
   assert.ok(gitignoreLines.indexOf('!**/*.example.*') > gitignoreLines.indexOf('/storage/*/*'));
+});
+
+test('a chosen local folder closes both files, so no earlier line brings a file inside it back', () => {
+  const builtFiles = buildWithFolders(
+    {
+      gitignore: '/.reference/\n/data/\n!**/keep/\n!/.reference/notes.md\n!/.env.test\n',
+      dockerignore: '.reference\n!**/clone/**\n!.npmrc\n',
+    },
+    ['.reference'],
+  );
+  for (const builtFile of [builtFiles.gitignore, builtFiles.dockerignore]) {
+    assert.ok(builtFile.text.endsWith('\n\n# ignore-files: guard\n**/.reference\n'));
+    assert.equal(builtFile.text.split('\n').filter((line) => line.includes('.reference')).length, 1);
+  }
+  assert.deepEqual(builtFiles.gitignore.projectLines, ['/data/', '!**/keep/']);
+  assert.deepEqual(builtFiles.gitignore.overrideLines, ['!/.env.test']);
+  assert.deepEqual(builtFiles.dockerignore.overrideLines, ['!.npmrc']);
+  const isExcluded = createDockerMatcher(cleanIgnoreLines(builtFiles.dockerignore.text));
+  assert.equal(isExcluded('.reference/clone/.env.example'), true);
+  assert.equal(isExcluded('.reference/clone/keep/index.js'), true);
+  assert.equal(isExcluded('apps/api/.reference/clone/phpunit.xml.dist'), true);
+  assert.equal(isExcluded('.env.example'), false);
+});
+
+test('without a chosen local folder there is no closing guard and hand-written folder lines stay as they are', () => {
+  const gitignoreText = '/.reference/*\n!/.reference/notes.md\n/data/\n';
+  const builtFiles = buildWithFolders({ gitignore: gitignoreText, dockerignore: undefined }, []);
+  assert.deepEqual(builtFiles.gitignore.projectLines, ['/.reference/*', '!/.reference/notes.md', '/data/']);
+  assert.deepEqual(builtFiles.dockerignore.projectLines, ['/.reference/*', '!/.reference/notes.md', '/data/']);
+  assert.ok(builtFiles.gitignore.text.endsWith('\n\n# ignore-files: project\n'));
+  assert.ok(builtFiles.dockerignore.text.endsWith('\n\n# ignore-files: project\n'));
+});
+
+test('a folder line in the override lines gives way to the closing guard once the folder is chosen', () => {
+  const plainBuild = buildFor({ gitignore: '/data/\n', dockerignore: undefined });
+  const chosenBuild = buildWithFolders({ gitignore: `${plainBuild.gitignore.text}/.reference/\n`, dockerignore: undefined }, ['.reference']);
+  assert.deepEqual(chosenBuild.gitignore.overrideLines, []);
+  assert.equal(chosenBuild.gitignore.text, `${plainBuild.gitignore.text}\n# ignore-files: guard\n**/.reference\n`);
+});
+
+test('the closing guard follows the folders chosen in each run', () => {
+  const firstBuild = buildWithFolders({ gitignore: '/data/\n', dockerignore: undefined }, ['.reference', 'docs/private']);
+  assert.ok(firstBuild.gitignore.text.endsWith('\n# ignore-files: guard\n**/.reference\n**/docs/private\n'));
+  const existingTexts = { gitignore: firstBuild.gitignore.text, dockerignore: firstBuild.dockerignore.text };
+  const sameBuild = buildWithFolders(existingTexts, ['.reference', 'docs/private']);
+  assert.equal(sameBuild.gitignore.text, firstBuild.gitignore.text);
+  assert.equal(sameBuild.dockerignore.text, firstBuild.dockerignore.text);
+  const plainBuild = buildWithFolders(existingTexts, []);
+  assert.equal(plainBuild.gitignore.text, buildFor({ gitignore: '/data/\n', dockerignore: undefined }).gitignore.text);
+  assert.ok(!plainBuild.dockerignore.text.includes('.reference'));
+});
+
+test('a line another tool appends below the closing guard moves up to the override lines', () => {
+  const firstBuild = buildWithFolders({ gitignore: '/data/\n', dockerignore: undefined }, ['.reference']);
+  const appendedText = `${firstBuild.gitignore.text}.vercel\n/test-results/\n!/.reference/\n`;
+  const secondBuild = buildWithFolders({ gitignore: appendedText, dockerignore: undefined }, ['.reference']);
+  assert.deepEqual(secondBuild.gitignore.overrideLines, ['.vercel', '/test-results/']);
+  assert.ok(
+    secondBuild.gitignore.text.endsWith('\n# ignore-files: project\n.vercel\n/test-results/\n\n# ignore-files: guard\n**/.reference\n'),
+  );
+});
+
+test('a COPY out of a local folder is reported as blocked', () => {
+  const dockerfiles = [{ dockerfilePath: 'Dockerfile', dockerfileText: 'FROM x\nCOPY .reference/clone ./clone\n' }];
+  const builtFiles = buildWithFolders({ gitignore: undefined, dockerignore: undefined }, ['.reference'], dockerfiles);
+  assert.deepEqual(builtFiles.copyReincludes, []);
+  assert.deepEqual(builtFiles.blockedCopySources, [{ dockerfilePath: 'Dockerfile', copySource: '.reference/clone' }]);
 });
 
 test('sortTemplateKeys puts OS keys, then IDE keys, then the rest in Toptal order', () => {
@@ -199,7 +270,7 @@ test('a hand-made .dockerignore keeps its own lines after the .gitignore ones', 
   assert.deepEqual(builtFiles.secretReincludes, []);
 });
 
-test('.gitignore re-includes of secret files move to the last block and stay out of .dockerignore', () => {
+test('.gitignore re-includes of secret files move to the override lines and stay out of .dockerignore', () => {
   const builtFiles = buildFor({ gitignore: '/data/\n!/.env.test\n!/data/.gitkeep\n', dockerignore: undefined });
   assert.deepEqual(builtFiles.gitignore.projectLines, ['/data/', '!/data/.gitkeep']);
   assert.deepEqual(builtFiles.gitignore.overrideLines, ['!/.env.test']);
@@ -235,7 +306,7 @@ test('managed files keep hand-added override lines and warn on secret re-include
   assert.deepEqual(secondBuild.secretReincludes, ['!.env']);
 });
 
-test('a managed file from before the guard block gets its secret re-includes moved to the last block', () => {
+test('a managed file from before the guard block gets its secret re-includes moved to the override lines', () => {
   const gitignoreText = '# ignore-files: linux,node\nnode_modules/\n\n# ignore-files: project\n/data/\n!/.env.test\n';
   const builtFiles = buildFor({ gitignore: gitignoreText, dockerignore: undefined });
   assert.deepEqual(builtFiles.gitignore.projectLines, ['/data/']);

@@ -11,8 +11,7 @@ nohup.out
 __MACOSX/
 .AppleDouble
 .LSOverride
-Icon[
-]
+Icon[]
 ._*
 .DocumentRevisions-V100
 .fseventsd
@@ -29,8 +28,7 @@ Icon[
 .file
 .disk_label*
 lost+found
-.HFS+ Private Directory Data[
-]
+.HFS+ Private Directory Data[]
 .AppleDB
 .AppleDesktop
 Network Trash Folder
@@ -248,7 +246,6 @@ vite.config.ts.timestamp-*
 /docs/superpowers/
 
 # ignore-files: project
-.reference/
 **/.claude-plugin/types/
 
 # ignore-files: guard
@@ -284,3 +281,6 @@ vite.config.ts.timestamp-*
 !**/*.defaults
 
 # ignore-files: project
+
+# ignore-files: guard
+**/.reference

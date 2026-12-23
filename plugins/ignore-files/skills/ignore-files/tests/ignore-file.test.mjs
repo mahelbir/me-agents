@@ -64,6 +64,7 @@ test('renderIgnoreFile writes the five blocks with a blank line before each late
     projectLines: ['/data/'],
     guardSections: [['**/.env'], [], ['!**/*.example']],
     overrideLines: ['!/.env.test'],
+    closingGuardLines: ['**/.reference'],
   });
   assert.equal(
     fileText,
@@ -84,6 +85,9 @@ test('renderIgnoreFile writes the five blocks with a blank line before each late
       '',
       '# ignore-files: project',
       '!/.env.test',
+      '',
+      '# ignore-files: guard',
+      '**/.reference',
       '',
     ].join('\n'),
   );

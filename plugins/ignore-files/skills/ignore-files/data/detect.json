@@ -52,6 +52,7 @@
     { "key": "kiro", "dirs": [".kiro/specs"] },
     { "key": "factory", "dirs": [".factory/docs"] }
   ],
+  "localFolderRules": [{ "key": ".reference", "dirs": [".reference"] }],
   "prettierRule": {
     "files": [
       ".prettierrc",

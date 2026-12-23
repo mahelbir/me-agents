@@ -144,6 +144,10 @@ export function scanProject(projectRoot, detectConfig) {
     key: detectRule.key,
     evidence: findRuleEvidence(detectRule, pathIndex, projectRoot),
   }));
+  const localFolderMatches = detectConfig.localFolderRules.map((detectRule) => ({
+    key: detectRule.key,
+    evidence: findRuleEvidence(detectRule, pathIndex, projectRoot),
+  }));
   const dockerfilePaths = projectPaths.filter((projectPath) => {
     const fileName = projectPath.split('/').at(-1);
     return dockerfilePattern.test(fileName) && !fileName.endsWith('.dockerignore');
@@ -159,6 +163,7 @@ export function scanProject(projectRoot, detectConfig) {
     languageMatches,
     ideMatches,
     agentMatches,
+    localFolderMatches,
     prettierMatch: findPrettierMatch(detectConfig.prettierRule, pathIndex, projectRoot),
     dockerfilePaths,
     composeFilePaths,
