@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseIgnoreFile } from '../scripts/lib/ignore-file.mjs';
@@ -29,9 +29,10 @@ function readFolderOptions(projectName, projectSetup) {
   return JSON.parse(stdout).localFolderOptions;
 }
 
-test('normalizeLocalFolder cleans a folder path, keeps its letter case and rejects patterns', () => {
-  assert.equal(normalizeLocalFolder(' /.reference/ '), '.reference');
+test('normalizeLocalFolder cleans a folder path, keeps its letter case and root slash, and rejects patterns', () => {
+  assert.equal(normalizeLocalFolder(' .reference/ '), '.reference');
   assert.equal(normalizeLocalFolder('./docs/Private/'), 'docs/Private');
+  assert.equal(normalizeLocalFolder('/data/'), '/data');
   for (const folderText of ['', '.', '/', '..', '../other', '*.log', '!keep', '#note', 'a[b]', 'docs\\private']) {
     assert.equal(normalizeLocalFolder(folderText), undefined, folderText);
   }
@@ -40,6 +41,7 @@ test('normalizeLocalFolder cleans a folder path, keeps its letter case and rejec
 test('readLocalFolder reads only lines in the shape the closing guard writes', () => {
   assert.equal(readLocalFolder('**/.reference'), '.reference');
   assert.equal(readLocalFolder('**/docs/private'), 'docs/private');
+  assert.equal(readLocalFolder('/data'), '/data');
   for (const line of ['.vercel', '/test-results/', '**/logs/', '**/*.log', '!**/.reference']) {
     assert.equal(readLocalFolder(line), undefined, line);
   }
@@ -82,6 +84,56 @@ test('plan marks a folder that the file already ignores as previous', () => {
     plainOption,
     { key: 'docs/private', evidence: null, isPrevious: true },
   ]);
+});
+
+test('plan offers a Compose bind mount as the widest root folder without a tracked file', () => {
+  const projectRoot = createProject('compose', { gitignoreText: '/data/\nnode_modules/\n' });
+  const writeFile = (filePath, text = '') => {
+    mkdirSync(dirname(join(projectRoot, filePath)), { recursive: true });
+    writeFileSync(join(projectRoot, filePath), text);
+  };
+  writeFile(
+    'compose.yaml',
+    [
+      'services:',
+      '  app:',
+      '    volumes:',
+      '      - .:/repo',
+      '      - ./data/storage:/app/storage',
+      '      - ./src:/app/src',
+      '      - ./apps/api/uploads:/app/uploads',
+      '      - ./apps/api/storage:/app/kept',
+      '      - ./node_modules:/app/node_modules',
+      '      - ./local.conf:/etc/app.conf',
+      '      - ../shared:/shared',
+    ].join('\n'),
+  );
+  writeFile('deploy/compose.prod.yaml', 'services:\n  app:\n    volumes:\n      - ./volumes/db:/var/lib/db\n      - ../data:/data\n');
+  writeFile('src/index.js');
+  writeFile('apps/api/index.js');
+  writeFile('apps/api/storage/.gitkeep');
+  spawnSync('git', ['init', '--quiet'], { cwd: projectRoot });
+  spawnSync('git', ['add', '--all'], { cwd: projectRoot });
+  writeFile('local.conf');
+  writeFile('data/storage/user.example.json');
+  const { stdout } = runScript('plan', '--root', projectRoot);
+  assert.deepEqual(JSON.parse(stdout).localFolderOptions, [
+    { key: '.reference', evidence: null, isPrevious: false },
+    { key: '/data', evidence: 'compose.yaml', isPrevious: true },
+    { key: '/apps/api/uploads', evidence: 'compose.yaml', isPrevious: false },
+    { key: '/deploy/volumes', evidence: 'deploy/compose.prod.yaml', isPrevious: false },
+  ]);
+});
+
+test('a Compose bind mount of files nobody has committed yet is not offered', () => {
+  const projectRoot = createProject('fresh', { folderNames: ['src'] });
+  writeFileSync(join(projectRoot, 'compose.yaml'), 'services:\n  app:\n    volumes:\n      - ./src:/app/src\n      - ./data:/data\n');
+  writeFileSync(join(projectRoot, 'src/index.js'), '');
+  const { stdout } = runScript('plan', '--root', projectRoot);
+  assert.deepEqual(
+    JSON.parse(stdout).localFolderOptions.map((folderOption) => folderOption.key),
+    ['.reference', '/data'],
+  );
 });
 
 test('git and docker need the local folder choice, and a pattern in it is refused', () => {

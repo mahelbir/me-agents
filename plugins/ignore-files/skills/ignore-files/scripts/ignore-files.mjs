@@ -17,7 +17,8 @@ const usageText = `Usage:
   node ignore-files.mjs apply --target <targets> --ide <keys|none> --agents <keys|all|none> --local-folders <folders|none> [--add <keys>] [--remove <keys>] [--root <dir>] [--out <dir>]
 
   <targets> is one or more of git, docker and prettier, joined with commas.
-  <folders> is one or more folder paths that never leave this machine, joined with commas.
+  <folders> is one or more folder paths that never leave this machine, joined with commas;
+  /data is the one in the project root, data is every folder of that name.
   --ide, --agents and --local-folders are required unless the target is prettier alone.`;
 const reportLineLimit = 20;
 const trackedPathLimit = 50;

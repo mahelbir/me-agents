@@ -178,9 +178,9 @@ function resolveProjectLines(parsedFile, knownLines, retiredLines, normalizeLine
   return subtractLines(subtractLines(parsedFile.candidateLines, knownLines, normalizeLine), retiredLines);
 }
 
-function parseFileWithoutLines(fileText, removedLines) {
+function parseFileWithoutLines(fileText, removedLines, convertLine = (line) => line) {
   const isRemovedLine = createLineMatcher(removedLines);
-  const removeLines = (lines) => lines?.filter((line) => !isRemovedLine(line));
+  const removeLines = (lines) => lines?.filter((line) => !isRemovedLine(convertLine(line)));
   const parsedFile = parseIgnoreFile(fileText);
   return {
     ...parsedFile,
@@ -220,7 +220,7 @@ export function buildIgnoreFiles({
 }) {
   const { commonLists, retiredLines } = skillData;
   const closingGuardLines = localFolders.map(createLocalFolderLine);
-  const gitignoreParsed = parseFileWithoutLines(existingTexts.gitignore, closingGuardLines);
+  const gitignoreParsed = parseFileWithoutLines(existingTexts.gitignore, closingGuardLines, convertGitignoreLineToDocker);
   const dockerignoreParsed = parseFileWithoutLines(existingTexts.dockerignore, closingGuardLines);
   const dockerSecretLines = dedupeLines([...commonLists.secrets, ...skillData.dockerLists.secrets]);
 

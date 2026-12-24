@@ -163,7 +163,7 @@ export function findBlockedCopySources(dockerfiles, dockerignoreLines) {
 
 function createSamplePath(pattern) {
   return pattern
-    .replace(/^(\*\*\/)+/, '')
+    .replace(/^(\*\*\/)+/, 'any-folder/')
     .replaceAll('**/', '')
     .replace(/\[!?([^\]])[^\]]*\]/g, '$1')
     .replace(/[*?]+/g, 'x');

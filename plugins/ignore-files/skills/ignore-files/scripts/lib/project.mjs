@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { extname, join, resolve, sep } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { extname, join, posix, resolve, sep } from 'node:path';
+import { readComposeVolumeSources } from './compose-file.mjs';
+import { normalizeLocalFolder } from './local-folders.mjs';
 
 const walkSkippedNames = new Set([
   '.git',
@@ -129,6 +131,42 @@ function findPrettierMatch(prettierRule, pathIndex, projectRoot) {
   return { evidence: findRuleEvidence(prettierRule, pathIndex, projectRoot) ?? manifestEvidence, versionRange };
 }
 
+function readProjectText(projectRoot, projectPath) {
+  try {
+    return readFileSync(join(projectRoot, projectPath), 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+function listCommittedPaths(projectRoot, projectPaths) {
+  const trackedPaths = runGit(['ls-files', '-z', '--cached'], projectRoot)?.split('\0').filter(Boolean) ?? [];
+  return trackedPaths.length > 0 ? trackedPaths : projectPaths;
+}
+
+function findVolumeFolder(projectRoot, volumePath, committedPaths) {
+  const volumeFolder = normalizeLocalFolder(volumePath);
+  if (volumeFolder === undefined || statSync(join(projectRoot, volumeFolder), { throwIfNoEntry: false })?.isFile()) return undefined;
+  const pathSegments = volumeFolder.split('/');
+  if (pathSegments.some((segment) => walkSkippedNames.has(segment))) return undefined;
+  return pathSegments
+    .map((_, index) => pathSegments.slice(0, index + 1).join('/'))
+    .find((folderPath) => !committedPaths.some((filePath) => filePath === folderPath || filePath.startsWith(`${folderPath}/`)));
+}
+
+function findVolumeMatches(projectRoot, projectPaths, composeFilePaths) {
+  const committedPaths = listCommittedPaths(projectRoot, projectPaths);
+  const evidenceByFolder = new Map();
+  for (const composeFilePath of composeFilePaths) {
+    for (const volumeSource of readComposeVolumeSources(readProjectText(projectRoot, composeFilePath))) {
+      const volumePath = posix.join(posix.dirname(composeFilePath), volumeSource);
+      const volumeFolder = findVolumeFolder(projectRoot, volumePath, committedPaths);
+      if (volumeFolder !== undefined && !evidenceByFolder.has(volumeFolder)) evidenceByFolder.set(volumeFolder, composeFilePath);
+    }
+  }
+  return [...evidenceByFolder].map(([volumeFolder, composeFilePath]) => ({ key: `/${volumeFolder}`, evidence: composeFilePath }));
+}
+
 export function scanProject(projectRoot, detectConfig) {
   const { projectPaths, isGitRepository } = listProjectPaths(projectRoot);
   const pathIndex = indexProjectPaths(projectPaths);
@@ -144,15 +182,18 @@ export function scanProject(projectRoot, detectConfig) {
     key: detectRule.key,
     evidence: findRuleEvidence(detectRule, pathIndex, projectRoot),
   }));
-  const localFolderMatches = detectConfig.localFolderRules.map((detectRule) => ({
-    key: detectRule.key,
-    evidence: findRuleEvidence(detectRule, pathIndex, projectRoot),
-  }));
   const dockerfilePaths = projectPaths.filter((projectPath) => {
     const fileName = projectPath.split('/').at(-1);
     return dockerfilePattern.test(fileName) && !fileName.endsWith('.dockerignore');
   });
   const composeFilePaths = projectPaths.filter((projectPath) => composeFilePattern.test(projectPath.split('/').at(-1)));
+  const localFolderMatches = [
+    ...detectConfig.localFolderRules.map((detectRule) => ({
+      key: detectRule.key,
+      evidence: findRuleEvidence(detectRule, pathIndex, projectRoot),
+    })),
+    ...findVolumeMatches(projectRoot, projectPaths, composeFilePaths),
+  ];
   const nestedIgnorePaths = projectPaths.filter(
     (projectPath) => projectPath.includes('/') && nestedIgnoreFileNames.has(projectPath.split('/').at(-1)),
   );

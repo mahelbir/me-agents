@@ -92,6 +92,20 @@ test('the closing guard follows the folders chosen in each run', () => {
   assert.ok(!plainBuild.dockerignore.text.includes('.reference'));
 });
 
+test('a local folder with a root slash closes only the folder in the project root', () => {
+  const gitignoreText = '/data/\n!/data/keep.example.json\ndata/\n**/data/cache/\n/apps/data/\n';
+  const builtFiles = buildWithFolders({ gitignore: gitignoreText, dockerignore: '/data\n**/data\n' }, ['.reference', '/data']);
+  assert.deepEqual(builtFiles.gitignore.projectLines, ['data/', '**/data/cache/', '/apps/data/']);
+  assert.deepEqual(builtFiles.dockerignore.projectLines, ['**/data/', '**/data/cache/', '/apps/data/', '**/data']);
+  for (const builtFile of [builtFiles.gitignore, builtFiles.dockerignore]) {
+    assert.ok(builtFile.text.endsWith('\n# ignore-files: guard\n**/.reference\n/data\n'));
+  }
+  const rootBuild = buildWithFolders({ gitignore: '/data/\n', dockerignore: undefined }, ['/data']);
+  const isExcluded = createDockerMatcher(cleanIgnoreLines(rootBuild.dockerignore.text));
+  assert.equal(isExcluded('data/storage/user.example.json'), true);
+  assert.equal(isExcluded('src/data/countries.js'), false);
+});
+
 test('a line another tool appends below the closing guard moves up to the override lines', () => {
   const firstBuild = buildWithFolders({ gitignore: '/data/\n', dockerignore: undefined }, ['.reference']);
   const appendedText = `${firstBuild.gitignore.text}.vercel\n/test-results/\n!/.reference/\n`;

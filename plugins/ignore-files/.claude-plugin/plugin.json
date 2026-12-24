@@ -1,6 +1,6 @@
 {
   "name": "ignore-files",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Writes and updates .gitignore, .dockerignore and .prettierignore for any codebase.",
   "author": {
     "name": "Mahmuthan Elbir",
