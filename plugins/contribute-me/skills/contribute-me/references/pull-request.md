@@ -26,7 +26,8 @@ merged.
 
 ## 4. Write the body
 
-- Fill in the project's template field by field. Without one: what changes for the user, how it was checked, the issue.
+- Fill in the project's template field by field. Without one: what changes for the user, how it was checked, the issue
+  if there is one.
 - Every number and every "passes" comes from a run or a query you can point to. Name what was not checked, such as a
   platform nobody tried.
 - A field that asks for the contributor's own words, or a project that bans AI text there, gets the user's words. Ask what
@@ -35,8 +36,8 @@ merged.
 - Before drafting, invoke the prose skill for the project's language: `turkish-anti-ai-skill` for Turkish, `no-ai-slop` for
   any other.
 - A visible change gets a screenshot, before and after where both exist, taken with sample data only.
-  `gh pr create --attach` works only with write access to `O/R`. Otherwise use the upload tool the user's instructions
-  name, or let the user drag the images into the PR.
+  `gh pr create --attach` works only with write access to `O/R`: without it, the images go in as public links, or the user
+  drags them into the PR.
 
 Save the title and the body to a file, and show the user:
 

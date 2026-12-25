@@ -39,6 +39,8 @@ Where nothing can run in the background, run it with `--once` whenever the user 
 3. Run the checks the fix can break, then the full checklist once.
 4. Show the user the fix and the reply together: what was wrong, the commit that fixes it, how it was checked. After the
    yes, push, then post the reply.
+5. When the change is on a `fork-me` branch too, bring the fix there the way its skill says. Otherwise the user's build
+   keeps the fault that the review found.
 
 ## Other events
 

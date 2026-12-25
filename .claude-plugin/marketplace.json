@@ -47,7 +47,7 @@
     {
       "name": "contribute-me",
       "source": "./plugins/contribute-me",
-      "description": "Takes your bug fix or idea to someone else's project, from the issue to a merged pull request.",
+      "description": "Gets your bug fix or idea into your own copy of someone else's project, or merged there as a pull request.",
       "category": "development"
     },
     {

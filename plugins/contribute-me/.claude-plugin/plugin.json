@@ -1,7 +1,7 @@
 {
   "name": "contribute-me",
-  "version": "1.1.1",
-  "description": "Takes your bug fix or idea to someone else's project, from the issue to a merged pull request.",
+  "version": "2.0.0",
+  "description": "Gets your bug fix or idea into your own copy of someone else's project, or merged there as a pull request.",
   "author": {
     "name": "Mahmuthan Elbir",
     "url": "https://github.com/mahelbir"
