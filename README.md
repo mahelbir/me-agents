@@ -60,7 +60,9 @@ repository on the **Skills** page, then install the skills you want. A plugin wi
 
 Pick one of the two per app: a skill installed both ways shows up twice.
 
-## Skills I use
+## My toolbox
 
 [`kit/cc-switch/skills.json`](kit/cc-switch/skills.json) lists the skills I have installed in CC Switch from this
 repository and others, with a link to each one's source and the apps it's turned on for.
+
+My [AI bookmarks on Raindrop](https://mahelbir.raindrop.page/ai-76674826) also cover plugins, tools and models.
