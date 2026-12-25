@@ -1,9 +1,8 @@
 ---
 name: setup-project-mcp
-description: Add MCP servers to a project as config files for Claude Code, Codex, Antigravity and OpenCode, with API keys kept in the OS credential store instead of the repository. Triggered explicitly with /setup-project-mcp.
+description: Add MCP servers to a project for Claude Code, Codex, Antigravity and OpenCode, keeping API keys in the OS credential store. Use instead of `mcp add` whenever the user wants an MCP server in a project, even if they give only its name, URL or install command, or wants an API key out of a project's MCP files. Not for a server meant for all of the user's projects.
 argument-hint: "[server name, URL or docs link]"
 allowed-tools: Skill
-disable-model-invocation: true
 ---
 
 # Project MCP servers

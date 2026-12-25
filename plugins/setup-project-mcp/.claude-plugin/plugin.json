@@ -1,6 +1,6 @@
 {
   "name": "setup-project-mcp",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "Adds MCP servers to a project for Claude Code, Codex, Antigravity and OpenCode, and keeps API keys out of the repository.",
   "author": {
     "name": "Mahmuthan Elbir",
