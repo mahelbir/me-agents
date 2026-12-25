@@ -1,17 +1,18 @@
 #!/usr/bin/env node
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { constants, userInfo } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { constants, homedir, userInfo } from 'node:os';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
-import { fileURLToPath } from 'node:url';
 
+const scriptCommand = 'node "$HOME/.agents/kit/mcp/mcp-key.mjs"';
 const credentialSuffix = '-mcp';
 const credentialReadTimeoutMs = 8000;
+const credentialFailureExitCode = 4;
+const credentialMissingExitCode = 44;
 const keyReferencePattern = /\{key:([A-Za-z0-9][A-Za-z0-9._-]*)\}/g;
 const keyNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const projectFolder = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const configPaths = [
   '.mcp.json',
   '.codex/config.toml',
@@ -23,20 +24,28 @@ const configPaths = [
 ];
 const usageText = [
   'Usage:',
-  '  node .agents/mcp/mcp-key.mjs set [name...]',
-  '      store keys, asked without echo; without a name, every key this project needs and this machine lacks',
-  '  node .agents/mcp/mcp-key.mjs check',
+  `  ${scriptCommand} set [name...]`,
+  '      store keys, asked without echo; without a name, every key the project needs and this machine lacks',
+  `  ${scriptCommand} check`,
   '      list the keys the project\'s MCP files name and whether this machine has them',
-  '  node .agents/mcp/mcp-key.mjs headers "<Header>: <text with {key:name}>"...',
+  `  ${scriptCommand} delete <name>...`,
+  '      remove keys from this machine, for every project that uses them',
+  `  ${scriptCommand} headers "<Header>: <text with {key:name}>"...`,
   '      print the headers as JSON, keys included, for the app that connects',
-  '  node .agents/mcp/mcp-key.mjs run "<VARIABLE>=<text with {key:name}>"... -- <command> [args...]',
+  `  ${scriptCommand} run "<VARIABLE>=<text with {key:name}>"... -- <command> [args...]`,
   '      start a local MCP server with the keys in its environment',
+  '',
+  'The project is the closest folder with an MCP file, from the current folder up to the repository root.',
   '',
   'A key lives in the OS credential store as "<name>-mcp":',
   'macOS Keychain, Windows Credential Manager, Linux Secret Service (secret-tool).',
+  '',
+  `Exit codes: 1 a key is missing, 2 wrong usage, ${credentialFailureExitCode} the credential store cannot be read.`,
 ].join('\n');
 
 const credentialManagerType = `
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -60,11 +69,21 @@ public static class McpCredential {
   static extern bool CredReadW(string target, int type, int flags, out IntPtr credential);
   [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
   static extern bool CredWriteW(ref Credential credential, int flags);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool CredDeleteW(string target, int type, int flags);
   [DllImport("advapi32.dll")]
   static extern void CredFree(IntPtr credential);
+  const int CredentialNotFound = 1168;
+  static System.ComponentModel.Win32Exception LastError() {
+    return new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+  }
   public static string Read(string target) {
     IntPtr pointer;
-    if (!CredReadW(target, 1, 0, out pointer)) return null;
+    if (!CredReadW(target, 1, 0, out pointer)) {
+      System.ComponentModel.Win32Exception error = LastError();
+      if (error.NativeErrorCode == CredentialNotFound) return null;
+      throw error;
+    }
     try {
       Credential credential = (Credential)Marshal.PtrToStructure(pointer, typeof(Credential));
       return Marshal.PtrToStringUni(credential.CredentialBlob, credential.CredentialBlobSize / 2);
@@ -83,10 +102,13 @@ public static class McpCredential {
     credential.CredentialBlob = Marshal.AllocHGlobal(blob.Length);
     try {
       Marshal.Copy(blob, 0, credential.CredentialBlob, blob.Length);
-      if (!CredWriteW(ref credential, 0)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+      if (!CredWriteW(ref credential, 0)) throw LastError();
     } finally {
       Marshal.FreeHGlobal(credential.CredentialBlob);
     }
+  }
+  public static void Delete(string target) {
+    if (!CredDeleteW(target, 1, 0)) throw LastError();
   }
 }
 '@
@@ -94,13 +116,17 @@ public static class McpCredential {
 
 const credentialManagerReadScript = `${credentialManagerType}
 $key = [McpCredential]::Read($env:MCP_CREDENTIAL_NAME)
-if ($null -eq $key) { exit 1 }
+if ($null -eq $key) { exit ${credentialMissingExitCode} }
 [Console]::Out.Write($key)
 `;
 
 const credentialManagerStoreScript = `${credentialManagerType}
 $key = [Console]::In.ReadToEnd()
 [McpCredential]::Write($env:MCP_CREDENTIAL_NAME, $env:USERNAME, $key)
+`;
+
+const credentialManagerDeleteScript = `${credentialManagerType}
+[McpCredential]::Delete($env:MCP_CREDENTIAL_NAME)
 `;
 
 const keyReaders = {
@@ -115,6 +141,22 @@ const keyStorers = {
   linux: storeKeyInSecretService,
 };
 
+const keyDeleters = {
+  darwin: deleteKeyFromKeychain,
+  win32: deleteKeyFromCredentialManager,
+  linux: deleteKeyFromSecretService,
+};
+
+const commands = {
+  set: askAndStoreKeys,
+  check: checkKeys,
+  delete: deleteKeys,
+  headers: printHeaders,
+  run: runServer,
+  '--help': printUsage,
+  '-h': printUsage,
+};
+
 function fail(message, exitCode = 1) {
   process.stderr.write(`${message}\n`);
   process.exit(exitCode);
@@ -124,48 +166,74 @@ function buildCredentialName(keyName) {
   return `${keyName}${credentialSuffix}`;
 }
 
-function encodePowerShellScript(script) {
-  return Buffer.from(script, 'utf16le').toString('base64');
+function buildPowerShellArgs(script) {
+  const encodedScript = Buffer.from(script, 'utf16le').toString('base64');
+  return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodedScript];
 }
 
-function runCredentialRead(command, args, env = process.env) {
-  try {
-    return execFileSync(command, args, {
-      encoding: 'utf8',
-      env,
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: credentialReadTimeoutMs,
-      windowsHide: true,
-    }).replace(/\r?\n$/, '');
-  } catch {
-    return '';
-  }
+function buildPowerShellEnv(credentialName) {
+  return { ...process.env, MCP_CREDENTIAL_NAME: credentialName };
 }
 
-function runCredentialStore(command, args, input, env = process.env) {
-  const storeResult = spawnSync(command, args, { env, input, stdio: ['pipe', 'ignore', 'inherit'], windowsHide: true });
-  if (storeResult.error) fail(`${command}: ${storeResult.error.message}`);
+function runCredentialRead(command, args, isKeyMissing, env = process.env) {
+  const readResult = spawnSync(command, args, {
+    encoding: 'utf8',
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: credentialReadTimeoutMs,
+    windowsHide: true,
+  });
+  if (readResult.status === 0) return readResult.stdout.replace(/\r?\n$/, '');
+  if (isKeyMissing(readResult)) return '';
+  return fail(
+    [
+      `Cannot read the OS credential store: ${readResult.error?.message ?? (readResult.stderr.trim() || `${command} exited with ${readResult.status}`)}`,
+      'Check that it is unlocked, and on Linux that secret-tool is installed.',
+    ].join('\n'),
+    credentialFailureExitCode,
+  );
+}
+
+function runCredentialChange(command, args, input = '', env = process.env) {
+  const changeResult = spawnSync(command, args, {
+    encoding: 'utf8',
+    env,
+    input,
+    stdio: ['pipe', 'ignore', 'pipe'],
+    windowsHide: true,
+  });
+  if (changeResult.error) fail(`${command}: ${changeResult.error.message}`, credentialFailureExitCode);
+  return changeResult.stderr.trim();
 }
 
 function readKeyFromKeychain(credentialName) {
-  return runCredentialRead('security', ['find-generic-password', '-s', credentialName, '-w']);
+  return runCredentialRead(
+    'security',
+    ['find-generic-password', '-s', credentialName, '-w'],
+    ({ status }) => status === credentialMissingExitCode,
+  );
 }
 
 function readKeyFromCredentialManager(credentialName) {
   return runCredentialRead(
     'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePowerShellScript(credentialManagerReadScript)],
-    { ...process.env, MCP_CREDENTIAL_NAME: credentialName },
+    buildPowerShellArgs(credentialManagerReadScript),
+    ({ status }) => status === credentialMissingExitCode,
+    buildPowerShellEnv(credentialName),
   );
 }
 
 function readKeyFromSecretService(credentialName) {
-  return runCredentialRead('secret-tool', ['lookup', 'service', credentialName]);
+  return runCredentialRead(
+    'secret-tool',
+    ['lookup', 'service', credentialName],
+    ({ status, stderr }) => status === 1 && !stderr.trim(),
+  );
 }
 
 function storeKeyInKeychain(credentialName, key) {
   const keyHex = Buffer.from(key).toString('hex');
-  runCredentialStore(
+  return runCredentialChange(
     'security',
     ['-i'],
     `add-generic-password -U -a "${userInfo().username}" -s "${credentialName}" -X ${keyHex}\n`,
@@ -173,16 +241,33 @@ function storeKeyInKeychain(credentialName, key) {
 }
 
 function storeKeyInCredentialManager(credentialName, key) {
-  runCredentialStore(
+  return runCredentialChange(
     'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePowerShellScript(credentialManagerStoreScript)],
+    buildPowerShellArgs(credentialManagerStoreScript),
     key,
-    { ...process.env, MCP_CREDENTIAL_NAME: credentialName },
+    buildPowerShellEnv(credentialName),
   );
 }
 
 function storeKeyInSecretService(credentialName, key) {
-  runCredentialStore('secret-tool', ['store', `--label=${credentialName}`, 'service', credentialName], key);
+  return runCredentialChange('secret-tool', ['store', `--label=${credentialName}`, 'service', credentialName], key);
+}
+
+function deleteKeyFromKeychain(credentialName) {
+  return runCredentialChange('security', ['delete-generic-password', '-s', credentialName]);
+}
+
+function deleteKeyFromCredentialManager(credentialName) {
+  return runCredentialChange(
+    'powershell.exe',
+    buildPowerShellArgs(credentialManagerDeleteScript),
+    '',
+    buildPowerShellEnv(credentialName),
+  );
+}
+
+function deleteKeyFromSecretService(credentialName) {
+  return runCredentialChange('secret-tool', ['clear', 'service', credentialName]);
 }
 
 function selectPlatformHandler(handlers) {
@@ -196,14 +281,19 @@ function readKey(keyName) {
 }
 
 function storeKey(keyName, key) {
-  selectPlatformHandler(keyStorers)(buildCredentialName(keyName), key);
-  if (readKey(keyName) !== key) fail(`Could not store the key: ${keyName}`);
+  const storeErrorText = selectPlatformHandler(keyStorers)(buildCredentialName(keyName), key);
+  if (readKey(keyName) !== key) fail(`Could not store the key: ${keyName}\n${storeErrorText}`);
+}
+
+function deleteKey(keyName) {
+  const deleteErrorText = selectPlatformHandler(keyDeleters)(buildCredentialName(keyName));
+  if (readKey(keyName)) fail(`Could not delete the key: ${keyName}\n${deleteErrorText}`);
 }
 
 function fillKeyReferences(template) {
   return template.replace(keyReferencePattern, (_, keyName) => {
     const key = readKey(keyName);
-    if (!key) fail(`Key not found: ${keyName}. Run: node .agents/mcp/mcp-key.mjs set ${keyName}`);
+    if (!key) fail(`Key not found: ${keyName}. Run: ${scriptCommand} set ${keyName}`);
     return key;
   });
 }
@@ -222,7 +312,16 @@ function buildTemplateValues(templates, separator) {
   return Object.fromEntries(templates.map((template) => splitTemplate(template, separator)));
 }
 
-function loadProjectKeyNames() {
+function findProjectFolder() {
+  const currentFolder = process.cwd();
+  for (let folder = currentFolder; folder !== homedir(); folder = dirname(folder)) {
+    if (configPaths.some((configPath) => existsSync(join(folder, configPath)))) return folder;
+    if (existsSync(join(folder, '.git')) || folder === dirname(folder)) break;
+  }
+  return currentFolder;
+}
+
+function loadProjectKeyNames(projectFolder) {
   const keyNames = configPaths
     .map((configPath) => join(projectFolder, configPath))
     .filter((configPath) => existsSync(configPath))
@@ -257,24 +356,44 @@ function runServer(args) {
 }
 
 function checkKeys() {
-  const keyNames = loadProjectKeyNames();
+  const projectFolder = findProjectFolder();
+  const keyNames = loadProjectKeyNames(projectFolder);
   const missingKeyNames = keyNames.filter((keyName) => !readKey(keyName));
   for (const keyName of keyNames) {
     process.stdout.write(`${missingKeyNames.includes(keyName) ? 'missing' : 'ok     '} ${keyName}\n`);
   }
-  if (!keyNames.length) process.stdout.write('This project\'s MCP files name no key.\n');
-  if (missingKeyNames.length) fail('Run: node .agents/mcp/mcp-key.mjs set');
+  if (!keyNames.length) process.stdout.write(`No MCP file in ${projectFolder} names a key.\n`);
+  if (missingKeyNames.length) fail(`Run: ${scriptCommand} set`);
+}
+
+function validateKeyNames(keyNames) {
+  if (!keyNames.every((keyName) => keyNamePattern.test(keyName))) fail(usageText, 2);
+}
+
+function deleteKeys(keyNames) {
+  if (!keyNames.length) fail(usageText, 2);
+  validateKeyNames(keyNames);
+  for (const keyName of keyNames) {
+    if (readKey(keyName)) {
+      deleteKey(keyName);
+      process.stderr.write(`Deleted: ${keyName}\n`);
+    } else process.stderr.write(`Not stored: ${keyName}\n`);
+  }
+}
+
+function selectMissingProjectKeyNames() {
+  const projectFolder = findProjectFolder();
+  const projectKeyNames = loadProjectKeyNames(projectFolder);
+  const missingKeyNames = projectKeyNames.filter((keyName) => !readKey(keyName));
+  if (!projectKeyNames.length) process.stderr.write(`No MCP file in ${projectFolder} names a key.\n`);
+  else if (!missingKeyNames.length) process.stderr.write('Nothing to store: this machine has every key the project names.\n');
+  return missingKeyNames;
 }
 
 async function askAndStoreKeys(requestedKeyNames) {
-  if (!requestedKeyNames.every((keyName) => keyNamePattern.test(keyName))) fail(usageText, 2);
-  const keyNames = requestedKeyNames.length
-    ? requestedKeyNames
-    : loadProjectKeyNames().filter((keyName) => !readKey(keyName));
-  if (!keyNames.length) {
-    process.stderr.write('Nothing to store: this machine has every key the project names.\n');
-    return;
-  }
+  validateKeyNames(requestedKeyNames);
+  const keyNames = requestedKeyNames.length ? requestedKeyNames : selectMissingProjectKeyNames();
+  if (!keyNames.length) return;
   const prompt = createInterface({
     input: process.stdin,
     output: new PassThrough().resume(),
@@ -294,11 +413,12 @@ async function askAndStoreKeys(requestedKeyNames) {
   prompt.close();
 }
 
-const [commandName, ...commandArgs] = process.argv.slice(2);
+function printUsage() {
+  process.stdout.write(`${usageText}\n`);
+}
 
-if (commandName === 'set') await askAndStoreKeys(commandArgs);
-else if (commandName === 'check') checkKeys();
-else if (commandName === 'headers') printHeaders(commandArgs);
-else if (commandName === 'run') runServer(commandArgs);
-else if (commandName === '--help' || commandName === '-h') process.stdout.write(`${usageText}\n`);
-else fail(usageText, 2);
+const isImported = Object.hasOwn(commands, process.argv[1] ?? '');
+const [commandName = '', ...commandArgs] = process.argv.slice(isImported ? 1 : 2);
+
+if (!Object.hasOwn(commands, commandName)) fail(usageText, 2);
+await commands[commandName](commandArgs);

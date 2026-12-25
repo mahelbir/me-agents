@@ -55,15 +55,25 @@ Global MCP files often hold keys as plain text, and the apps' own `mcp list` and
 
 Done when each server has a free name, a transport, an address or command, and one of the three.
 
-## 2. Add the key script
+## 2. Put the key script on the machine
 
-Only for a server with a key: copy `assets/mcp-key.mjs` from this skill's folder to `.agents/mcp/mcp-key.mjs` in the project, unchanged, replacing an older copy. Its `--help` lists its commands. It needs Node on the machine, and on Linux `secret-tool` as well.
+Only for a server with a key. One script, `~/.agents/kit/mcp/mcp-key.mjs`, serves every project on the machine. Use it when it is there. When it is missing, this creates its folder and downloads it from this skill's repository:
+
+```bash
+node -e "fetch('https://raw.githubusercontent.com/mahelbir/me-agents/main/kit/mcp/mcp-key.mjs').then(r=>r.ok?r.text():Promise.reject(r.status)).then(t=>{const d=os.homedir()+'/.agents/kit/mcp';fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/mcp-key.mjs',t)})"
+```
+
+The script needs Node 18 or later, and on Linux `secret-tool` as well. Its `--help` lists its commands; when one that this skill uses is absent, download it again.
+
+A project may still hold its own copy, `.agents/mcp/mcp-key.mjs`. Change every call to that copy, in the MCP files and the README, to the ones below, then delete it.
 
 ## 3. Write the entries
 
 Keep what the files already hold, comments included, and use one server name in all of them.
 
 Each app reaches the key its own way. Claude Code and Codex run a command for their headers. Antigravity sends a `${VAR}` in a header as literal text, and OpenCode reads only environment variables, which an app opened from the Dock or Start menu may lack; both therefore connect through `mcp-remote`, which runs the same command. `--header-command` needs its version 0.19 or later.
+
+The files load the script with `node -e "import(…)"`, which finds the home folder on every system: `~` and `$HOME` stay literal text in an argument list and in the shell Windows apps use.
 
 Pin every npm package that receives a key, `mcp-remote` included, to the version `npm view <package> version` prints, so that a later release can't reach the key unseen.
 
@@ -77,7 +87,7 @@ Pin every npm package that receives a key, `mcp-remote` included, to the version
     "context7": {
       "type": "http",
       "url": "https://mcp.context7.com/mcp",
-      "headersHelper": "node .agents/mcp/mcp-key.mjs headers \"Authorization: Bearer {key:context7}\""
+      "headersHelper": "node -e \"import('file:///'+os.homedir()+'/.agents/kit/mcp/mcp-key.mjs')\" headers \"Authorization: Bearer {key:context7}\""
     }
   }
 }
@@ -88,7 +98,7 @@ Pin every npm package that receives a key, `mcp-remote` included, to the version
 ```toml
 [mcp_servers.context7]
 url = "https://mcp.context7.com/mcp"
-http_headers_helper = 'node .agents/mcp/mcp-key.mjs headers "Authorization: Bearer {key:context7}"'
+http_headers_helper = '''node -e "import('file:///'+os.homedir()+'/.agents/kit/mcp/mcp-key.mjs')" headers "Authorization: Bearer {key:context7}"'''
 ```
 
 `.agents/mcp_config.json`
@@ -100,7 +110,7 @@ http_headers_helper = 'node .agents/mcp/mcp-key.mjs headers "Authorization: Bear
       "command": "npx",
       "args": [
         "-y", "mcp-remote@<version>", "https://mcp.context7.com/mcp", "--no-oauth",
-        "--header-command", "node .agents/mcp/mcp-key.mjs headers \"Authorization: Bearer {key:context7}\""
+        "--header-command", "node -e \"import('file:///'+os.homedir()+'/.agents/kit/mcp/mcp-key.mjs')\" headers \"Authorization: Bearer {key:context7}\""
       ]
     }
   }
@@ -118,7 +128,7 @@ http_headers_helper = 'node .agents/mcp/mcp-key.mjs headers "Authorization: Bear
         "type": "local",
         "command": [
           "npx", "-y", "mcp-remote@<version>", "https://mcp.context7.com/mcp", "--no-oauth",
-          "--header-command", "node .agents/mcp/mcp-key.mjs headers \"Authorization: Bearer {key:context7}\""
+          "--header-command", "node -e \"import('file:///'+os.homedir()+'/.agents/kit/mcp/mcp-key.mjs')\" headers \"Authorization: Bearer {key:context7}\""
         ]
       }
     }
@@ -143,7 +153,8 @@ When the server needs a key, the script starts it with the key in its environmen
 "brave-search": {
   "command": "node",
   "args": [
-    ".agents/mcp/mcp-key.mjs", "run", "BRAVE_API_KEY={key:brave-search}", "--",
+    "-e", "import('file:///'+os.homedir()+'/.agents/kit/mcp/mcp-key.mjs')",
+    "run", "BRAVE_API_KEY={key:brave-search}", "--",
     "npx", "-y", "@brave/brave-search-mcp-server@<version>"
   ]
 }
@@ -156,11 +167,10 @@ Without a key, write the server's own command in place of the script. Settings t
 
 ## 4. Check what the repository gets
 
-**Ignored files.** Run `git check-ignore -v` on every file you wrote, the script included. AI-agent folders are often ignored on purpose, so show the user the matching rule and ask before changing it. Say what staying ignored means: the file exists on this machine only, and an ignored script breaks every committed file that calls it. Git can't bring back a file inside an ignored folder, so on a yes the folder rule becomes a content rule with exceptions:
+**Ignored files.** Run `git check-ignore -v` on every project file you wrote. AI-agent folders are often ignored on purpose, so show the user the matching rule and ask before changing it. Say what staying ignored means: the file exists on this machine only. Git can't bring back a file inside an ignored folder, so on a yes the folder rule becomes a content rule with exceptions:
 
 ```gitignore
 .agents/*
-!.agents/mcp/
 !.agents/mcp_config.json
 .codex/*
 !.codex/config.toml
@@ -172,15 +182,24 @@ Confirm with `git status --short -uall`, which now lists every file; `check-igno
 
 ## 5. Leave a note for the next machine
 
-Only for a project with a key; OAuth servers ask for their sign-in by themselves. The credential store doesn't travel with the repository, so a fresh clone has the servers and lacks the keys. Add this to the README's setup section, or give it to the user when there is no README. The last sentence is for projects that have an OAuth server.
+Only for a project with a key; OAuth servers ask for their sign-in by themselves. The script and the credential store don't travel with the repository, so a fresh clone has the servers and lacks both. Add this to the README's setup section, with the download command of step 2 written out, or give it to the user when there is no README. The last sentence is for projects that have an OAuth server.
 
-> MCP keys: run `node .agents/mcp/mcp-key.mjs set` once on each machine. It asks for the keys this project needs. Servers with OAuth ask for a sign-in in each app.
+````markdown
+MCP keys: run these once on each machine, in this folder. The first gets the key script, the second asks for the keys this project needs. Both need Node.
+
+```bash
+<download command of step 2>
+node "$HOME/.agents/kit/mcp/mcp-key.mjs" set
+```
+
+Servers with OAuth ask for a sign-in in each app.
+````
 
 ## 6. Check that each app reads its file
 
 This needs no key yet, so a server that fails to connect is fine here; one that is absent is not. From the project root:
 
-1. With a key: `node .agents/mcp/mcp-key.mjs check` names every key you referenced. It exits 1 until the keys are stored.
+1. With a key: `node "$HOME/.agents/kit/mcp/mcp-key.mjs" check` names every key you referenced. It exits 1 until the keys are stored, and 4 when it can't read the credential store.
 2. `claude mcp get <server>`, filtered to its `Scope` line, gives the project. Local scope means a private entry of that name on this machine hides the project's: show the user `claude mcp remove <server> --scope local` and let them decide.
 3. `codex -c 'projects={"<absolute project path>"={trust_level="trusted"}}' mcp get <server>` prints the address or command you wrote. The option trusts the project for this one command; without trust Codex leaves project servers out and says nothing. It hides the helper's text, so compare that with `.mcp.json` yourself.
 4. `opencode mcp list` shows the server. It answers `No MCP servers configured` while OpenCode still loads the project, so repeat it every few seconds, up to half a minute, until the server appears. It leaves a background `opencode-cli serve` running.
@@ -190,13 +209,13 @@ This needs no key yet, so a server that fails to connect is fine here; one that 
 
 Everything left needs them. Give them, in this order, leaving out 1 and 3 when no server has a key:
 
-1. The page where each key is created, and the command that stores the keys. The script asks for each one in their own terminal without showing it:
+1. The page where each key is created, and the command that stores the keys, run in the project folder. The script asks for each one in their own terminal without showing it:
 
    ```bash
-   node .agents/mcp/mcp-key.mjs set
+   node "$HOME/.agents/kit/mcp/mcp-key.mjs" set
    ```
 
-2. A new session in each app, opened at the project root, as the key script's path is relative to the folder a session starts in. There they approve or trust the project, and sign in to each OAuth server the way the first table says, a renamed one included.
-3. A password manager as the home of the keys, since a new computer asks for them again. One with a command line can fill the store itself, one name at a time: `<command that prints the key> | node .agents/mcp/mcp-key.mjs set context7`.
+2. A new session in each app, opened at the project root, where the apps look for their files. There they approve or trust the project, and sign in to each OAuth server the way the first table says, a renamed one included.
+3. A password manager as the home of the keys, since a new computer asks for them again. One with a command line can fill the store itself, one name at a time: `<command that prints the key> | node "$HOME/.agents/kit/mcp/mcp-key.mjs" set context7`.
 
 Keys stay out of the chat, and so does the output of `headers`, which prints them. When the user is back, `check` reports every key as `ok`, and `claude mcp list` and `opencode mcp list`, filtered to the project's servers, connect. Report which servers you saw connect and which apps only the user can confirm.
