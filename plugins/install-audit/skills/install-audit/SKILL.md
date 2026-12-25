@@ -1,6 +1,6 @@
 ---
 name: install-audit
-description: Audit an open-source release of a browser extension, app, CLI or editor plugin for hidden or malicious code, as an update or a first install. Compares the candidate with the installed version, verifies signatures and provenance, matches the release archive to its tagged source, diffs the built bundles, and sweeps for exfiltration, obfuscation, dormant triggers and attacks on a contributor's machine. Use only when the user asks whether an extension (unpacked or GitHub-released) or an app, or a new version of one, is safe to install, wants the releases after their installed version checked, or asks whether a maintainer could have slipped in code that steals accounts or passwords. A package or tool install the user asked for, through npm, pip, brew or the like, goes ahead without this audit.
+description: Audits an open-source release of a browser extension, app, CLI or editor plugin for malicious code before the user installs or updates it. Runs only when the user types /install-audit.
 allowed-tools: Skill
 disable-model-invocation: true
 ---

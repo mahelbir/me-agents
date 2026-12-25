@@ -1,6 +1,6 @@
 {
   "name": "install-audit",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Checks an open-source app or browser extension for malicious code before you install or update it.",
   "author": {
     "name": "Mahmuthan Elbir",
