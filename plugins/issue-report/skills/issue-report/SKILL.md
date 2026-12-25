@@ -10,6 +10,8 @@ A maintainer reads the report cold: they never saw our setup and they owe us not
 
 ## Parallel scans
 
+When the user names an existing issue, or one quick tracker search finds the exact same report, read that thread and the PRs linked to it first. The scans still run, because the tracker holds rival PRs and earlier answers, and the rules say what may be posted there. Only the template and the new-issue draft fall away.
+
 Each of steps 1 to 3 has a **scan**: a part that only reads and needs no other step's result. A finding has three, and they run in the background from the start while you work on the rest of step 1.
 
 | Scan | Reads | Reports |
@@ -27,7 +29,7 @@ As soon as the finding and the repository are known, start one subagent per scan
 - what to report, from the table, with a link for every claim, and a scratchpad folder for the files it saves;
 - its limit: it reads and reports, and posting and deciding stay with the main chat.
 
-Meanwhile do the rest of step 1 yourself: the release check, then the minimal reproduction (bug) or a trial of each candidate the surface scan reports (feature request). Verdicts, the template choice, the prose skill and every stop stay with you.
+Meanwhile do the rest of step 1 yourself: the release and default branch check, then the minimal reproduction (bug) or a trial of each candidate the surface scan reports (feature request). Verdicts, the template choice, the prose skill and every stop stay with you.
 
 - A scan's report is a lead, not evidence. Open the source yourself where the outcome rests on it: a near match whose verdict is not Related, and a doc line or an option that stops the report or changes its kind.
 - The scans start before step 1 has settled the finding. A new error text or component name from step 1 gets one more tracker search from you. A bug that becomes a feature request starts the surface scan and gets a tracker search for the capability.
@@ -40,7 +42,10 @@ Step 4 starts when steps 1, 2 and 3 have each met their done-when.
 
 Treat the finding as ours until the evidence says otherwise. Our side means our code, config, usage, fork, local patches, cache, pinned version, wrappers and plugins, a platform the project does not support, or a search that missed what the project already offers.
 
-Start from the project's latest release and its changelog since our version: a fix or feature already shipped means the answer is an upgrade, not a report.
+Then check that the finding still stands in the project's newest code, first the release, then what came after it:
+
+- **Latest release**, with its changelog since our version. A fix or feature already shipped means the answer is an upgrade, not a report.
+- **Default branch.** Read the commits after that release that touch the area, and the code as it is there now. A fix or feature that is merged but not released means the answer is to wait for the next release: tell the user which commit brings it and stop. An area that was rewritten since the release means the finding has to show there too.
 
 **Bug.**
 
@@ -48,28 +53,33 @@ Start from the project's latest release and its changelog since our version: a f
 - Build a **minimal reproduction**: the smallest input that shows the fault through the project's own public API, CLI or UI on its latest release, with our layer removed. Work in the session scratchpad.
 - A security vulnerability goes through the project's `SECURITY.md` or private advisory route, never a public issue: stop and tell the user which route to take.
 
-Done when: the minimal reproduction shows the fault with only the project's code on its latest release; or the fault is ours, and you stop and tell the user what to fix on our side. When a full reproduction is out of reach (a paid service, hardware, a crash seen once), list what you verified and what you could not, and carry that list to step 5.
+Done when: the minimal reproduction shows the fault with only the project's code on its latest release, and nothing on the default branch fixes it; or the fault is ours, and you stop and tell the user what to fix on our side. When a full reproduction is out of reach (a paid service, hardware, a crash seen once), list what you verified and what you could not, and carry that list to step 5.
 
 **Feature request.** The feature may already exist under another name. Search the project's whole surface for the concept and its synonyms: the docs, config options and their defaults, `--help` of every relevant command, the public API and its types, the source, and the plugins or extensions the project lists. Try each close candidate before ruling it out.
 
-Done when: no existing option, flag, API, plugin or documented workaround does what we need, and each close candidate has one line on why it falls short; or one does, and you show the user how to use it and stop.
+Done when: no existing option, flag, API, plugin or documented workaround does what we need, in the latest release or on the default branch, and each close candidate has one line on why it falls short; or one does, and you show the user how to use it and stop.
 
 ## 2. Search for a near match
 
-Search the tracker at least twice with different words: the exact error message, the symptom or the capability as a user would say it, the component name. Include closed issues and pull/merge requests: a merged fix or an open PR changes what to send.
+Search the tracker at least twice with different words: the exact error message, the symptom or the capability as a user would say it, the component name. Include closed issues, pull/merge requests and, where the project has them, Discussions: a merged fix or an open PR changes what to send, and many ideas are only ever talked about in a discussion.
 
-| Platform | Issues and PRs, all states |
-|---|---|
-| GitHub | `gh search issues "<words>" --repo O/R --include-prs --limit 30` |
-| GitLab | `glab issue list -R O/R --all --search "<words>"` and `glab mr list -R O/R --all --search "<words>"` |
+| Platform | Where | Command, all states |
+|---|---|---|
+| GitHub | Issues and PRs | `gh search issues <word> <word> --repo O/R --include-prs --limit 30` |
+| GitHub | Discussions | `gh discussion list -R O/R --state all --search "<words>" --limit 30 --json id,number,title,url,closed` |
+| GitLab | Issues and MRs | `glab issue list -R O/R --all --search "<words>"` and `glab mr list -R O/R --all --search "<words>"` |
 
-Read every near match and give it one verdict:
+- In `gh search issues`, pass the words without quotes around them: `gh` turns a quoted group into an exact phrase, which hides nearly every match. Quote only an exact error text.
+- A result has to hold every word, so search with one or two distinctive words. No hits from three or more words says nothing.
+- In a small tracker or a short list of Discussions, read all the titles instead of searching.
 
-- **Duplicate, open**: draft a comment (step 4).
+Read every near match and give it one verdict. A stop from step 1 comes before any verdict here.
+
+- **Duplicate, open**: propose a vote, and draft a comment (step 4) when we have something the thread lacks.
 - **Duplicate, closed as completed**: check whether the fix or feature is in the release we run. Older release: the answer is an upgrade, no report. Latest release and still broken or missing: a new issue that links it (a regression, for a bug).
 - **Duplicate, locked**: a new issue that links it.
 - **Closed as not planned**: tell the user and stop.
-- **Answered**: a reply shows an existing way to do it. Show the user how and stop.
+- **Answered**: a reply, in this thread or a related one, shows an existing way to do it. Show the user how and stop. When that way falls short for our case and the maintainers asked for reasons to do more, tell the user both, and offer to post their case as a comment.
 - **Related**: link it in the new issue with one line on how ours differs.
 
 Done when: every search ran and every near match has a verdict.
@@ -95,7 +105,9 @@ Without a template, keep it short and exact:
 - Feature title: the capability we need.
 - Feature body: the use case (what we are trying to do, and why); what we tried, with each close candidate from step 1 and why it falls short; the behaviour we propose; links to related issues.
 
-A comment on a duplicate is one or two plain sentences: we hit the same problem (or need the same feature), and our use case. For example: "I'd like this too. I use both apps on the same Mac, and I get confused about which one is which." A bug comment adds one line with our version and OS. Anything more goes in only when the thread lacks it and it helps the maintainer fix the problem, such as a shorter reproduction or a workaround. What we checked and ruled out goes to the user at step 5.
+Where the project bans AI text in issues or comments, or a field asks for the reporter's own words, the user writes that text. Ask for it before you draft: what they were doing, what got in the way and what they want. Quote what they already said in the chat, and correct only spelling and grammar.
+
+A vote needs no draft: a reaction counts the user in without a notification to everyone on the thread. A comment on a duplicate earns that notification with a use case or a fact the thread does not have yet. It is one or two plain sentences: we hit the same problem (or need the same feature), and our use case. For example: "I'd like this too. I use both apps on the same Mac, and I get confused about which one is which." A bug comment adds one line with our version and OS. Anything more goes in only when the thread lacks it and it helps the maintainer fix the problem, such as a shorter reproduction or a workaround. What we checked and ruled out goes to the user at step 5.
 
 Before saving, replace private data with placeholders: home paths with the user's name, hostnames, tokens, emails, private repository and company names.
 
@@ -107,7 +119,7 @@ Done when: the draft file exists, every template field is filled, the private-da
 
 Show the draft in the harness's own file pane or preview when it has one that can open the file. Otherwise open it in a plain text editor named in the command, since the file association for `.md` is often a heavy IDE: `open -e <file>` on macOS, `notepad <file>` on Windows, `xdg-open <file>` on Linux, which has no editor common to every desktop. Then tell the user, in short:
 
-- the target: a new issue on `O/R`, or a comment on #N with its link;
+- the target: a new issue on `O/R`, or a vote or a comment on #N with its link;
 - why the bug or the missing feature is theirs, and what you could not verify;
 - the near matches and their verdicts;
 - the draft path, and that they can edit the file directly.
@@ -125,9 +137,12 @@ These commands run the same on macOS, Linux and Windows (bash, zsh, Git Bash, Po
 | Action | GitHub | GitLab |
 |---|---|---|
 | New issue | `gh issue create -R O/R -t "<title>" -F <body file>` | `glab issue create -R O/R -t "<title>" --description-file <body file> --yes` |
+| Vote | `gh api repos/O/R/issues/<N>/reactions -f content=+1` | `glab api projects/<O%2FR>/issues/<N>/award_emoji -X POST -f name=thumbsup` |
 | Comment | `gh issue comment <N> -R O/R -F <file>` | `glab api projects/<O%2FR>/issues/<N>/notes -X POST -F body=@<file>` |
+| Vote on a discussion | `gh api graphql -f id=<id from the search> -f query='mutation($id:ID!){addUpvote(input:{subjectId:$id}){subject{upvoteCount}}}'` | none |
+| Comment on a discussion | `gh discussion comment <N> -R O/R -F <file>` | none |
 | Attach a file | add `--attach <file>` | add `--attach <file>` (experimental) |
 
 Once the URL is confirmed, delete every file this report created in the scratchpad or temp folder: the draft, the body file, attachments, reproductions, clones and the templates a scan saved. The report now lives on the tracker. When the output is missing or unclear, keep the files and search the tracker for the exact title before any retry, so the report never goes out twice.
 
-Done when: the command printed the issue or comment URL, you gave it to the user, and the report's temp files are gone.
+Done when: the command printed the issue or comment URL (or the vote counts on the thread), you gave the link to the user, and the report's temp files are gone.
