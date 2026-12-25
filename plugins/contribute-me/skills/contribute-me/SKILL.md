@@ -16,6 +16,10 @@ from the first phase that is not complete.
 `O/R` is the project and the **fork** is the user's copy of it. The commands are for GitHub. On GitLab the phases are the
 same with `glab`, a merge request takes the PR's place, and the watch in phase 5 does not cover it.
 
+The **project notes** hold what earlier runs learned about `O/R`: the `fork-me` skill in the checkout when it has one, and
+`~/.agents/data/contribute-me/<O>/<R>/notes.md`. Read them before anything else. Where they differ from this skill, they
+are right about this project.
+
 ## Gates
 
 The project sees nothing before the user has seen it. An issue, a comment, a vote, an image upload, a push, a PR and a
@@ -38,7 +42,7 @@ with its labels and the maintainers' words, when there is one. A maintainer's la
   as the user's use case, then watch it ([follow-up](references/follow-up.md)) and stop until they answer.
 - **Closed:** the project is archived, takes no outside PRs, declined this, or someone else's open PR already does it. Say
   so and stop. Offer what is left: a vote or a use case on the issue, trying the other PR and reporting the result, or the
-  change in the user's own fork for their own use.
+  change in the user's own fork for their own use, on its [`fork-me`](references/project-notes.md) branch.
 
 When the door is not open, that is the news, also for a user who said "code it now": the project would close the PR. Tell
 it first, with the rule and its link, in the same message as what you propose instead, and leave the phases out.
@@ -67,8 +71,7 @@ gh pr view <N> -R O/R --json state,headRefOid,mergeable,reviewDecision,statusChe
 ```
 
 The second one finds a renamed fork too. In the checkout, read `git remote -v`, `git status`, `git worktree list` and
-`git branch -avv`. Skip a lookup whose answer you already hold: an open PR proves the fork. A checkout with its own skill or
-instructions for its fork, such as a long-lived branch, has the last word on phase 2.
+`git branch -avv`. Skip a lookup whose answer you already hold: an open PR proves the fork.
 
 A contribution that was split has these phases once per part. Name the part you are on, and say when a later part is
 already written and waits for the one before it.
@@ -120,3 +123,11 @@ choice and never holds the PR up.
 
 Read [references/follow-up.md](references/follow-up.md) and follow it, from the moment the PR is open until it is merged or
 closed.
+
+## Before a run ends
+
+Look back over the run, whatever phase it stopped in. Read [references/project-notes.md](references/project-notes.md) and
+follow it when one of these is true:
+
+- something cost time that the next run could be spared, or the user corrected you;
+- the user keeps their own version of the project alive, and the checkout has no `fork-me` skill.
