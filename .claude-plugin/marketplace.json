@@ -63,6 +63,12 @@
       "category": "development"
     },
     {
+      "name": "setup-project-mcp",
+      "source": "./plugins/setup-project-mcp",
+      "description": "Adds MCP servers to a project for Claude Code, Codex, Antigravity and OpenCode, and keeps API keys out of the repository.",
+      "category": "development"
+    },
+    {
       "name": "md-improve",
       "source": "./plugins/md-improve",
       "description": "Checks a project's agent instruction files, such as AGENTS.md, against its code and improves them.",
