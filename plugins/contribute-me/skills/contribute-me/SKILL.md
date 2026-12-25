@@ -16,9 +16,13 @@ from the first phase that is not complete.
 `O/R` is the project and the **fork** is the user's copy of it. The commands are for GitHub. On GitLab the phases are the
 same with `glab`, a merge request takes the PR's place, and the watch in phase 5 does not cover it.
 
-The **project notes** hold what earlier runs learned about `O/R`: the `fork-me` skill in the checkout when it has one, and
+The **project notes** hold what earlier runs learned about `O/R`: the fork's `fork-me` skill when it has one, and
 `~/.agents/data/contribute-me/<O>/<R>/notes.md`. Read them before anything else. Where they differ from this skill, they
 are right about this project.
+
+The `fork-me` skill is committed on the branch `fork-me` alone, so a checkout on any other branch does not show it. Read it
+from there with `git show fork-me:.agents/skills/fork-me/SKILL.md`, or from `origin/fork-me` when the branch is not local.
+The fork has no such skill only when that branch lacks it too.
 
 ## Gates
 
@@ -130,4 +134,4 @@ Look back over the run, whatever phase it stopped in. Read [references/project-n
 follow it when one of these is true:
 
 - something cost time that the next run could be spared, or the user corrected you;
-- the user keeps their own version of the project alive, and the checkout has no `fork-me` skill.
+- the user keeps their own version of the project alive, and the fork has no `fork-me` skill.

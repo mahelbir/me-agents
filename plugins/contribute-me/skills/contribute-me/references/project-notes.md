@@ -14,14 +14,16 @@ the project's docs nor this skill says it. Most runs have none.
    developed, since an update overwrites the installed copy.
 
 With a `fork-me` skill, the lesson goes into that skill, and `notes.md` keeps a one-line copy of it for the comparison in
-step 3. So when this run is also the one to offer that skill, make the offer first and write the lessons after the answer.
+step 3. Edit the skill on the branch `fork-me`, in a temporary `git worktree` when another branch is checked out: written
+into a contribution's branch, it would end up in the PR. When this run is also the one to offer that skill, make the offer
+first and write the lessons after the answer.
 
 ## The `fork-me` skill
 
 Some users do more than contribute: they keep their own version of the project alive, with their own commits on a
 long-lived branch, or a build of the fork that they use. For them, a project skill holds how this fork is worked on.
 
-When you see that and the checkout has no such skill, offer once to write it, at the end of the run. If the user's branch
+When you see that and the fork has no such skill, offer once to write it, at the end of the run. If the user's branch
 has another name, say in the same offer that it becomes `fork-me`. Note a "no" in `notes.md`, so it is not asked again.
 After a yes:
 
