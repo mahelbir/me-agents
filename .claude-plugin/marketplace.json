@@ -39,8 +39,8 @@
       "category": "development"
     },
     {
-      "name": "issue-report",
-      "source": "./plugins/issue-report",
+      "name": "report-me",
+      "source": "./plugins/report-me",
       "description": "Writes bug reports and feature requests, and posts them once you approve.",
       "category": "development"
     },

@@ -1,13 +1,13 @@
 {
-  "name": "issue-report",
-  "version": "1.2.0",
+  "name": "report-me",
+  "version": "2.0.0",
   "description": "Writes bug reports and feature requests, and posts them once you approve.",
   "author": {
     "name": "Mahmuthan Elbir",
     "url": "https://github.com/mahelbir"
   },
   "repository": "https://github.com/mahelbir/me-agents",
-  "displayName": "Issue Report",
-  "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/issue-report",
+  "displayName": "Report Me",
+  "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/report-me",
   "keywords": ["skill", "issue", "bug-report", "github", "gitlab"]
 }

@@ -1,10 +1,10 @@
 ---
-name: issue-report
+name: report-me
 description: Use when about to report a bug, finding or feature request to a GitHub or GitLab project's issue tracker, as a new issue or as a comment on an existing one, including bugs or missing features in a third-party library, CLI, extension or tool.
 allowed-tools: Skill
 ---
 
-# Issue report
+# Report me
 
 A maintainer reads the report cold: they never saw our setup and they owe us nothing. A report that turns out to be our own mistake, or a copy of an existing one, costs their time and our credibility. So a report goes out only after three gates: the bug or the missing feature is **theirs**, no **near match** already covers it, and the user approved the exact text.
 
