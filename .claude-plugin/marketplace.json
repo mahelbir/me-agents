@@ -45,6 +45,12 @@
       "category": "development"
     },
     {
+      "name": "contribute-me",
+      "source": "./plugins/contribute-me",
+      "description": "Takes your bug fix or idea to someone else's project, from the issue to a merged pull request.",
+      "category": "development"
+    },
+    {
       "name": "decision-table",
       "source": "./plugins/decision-table",
       "description": "Opens a browser table where you answer each item Yes or No.",

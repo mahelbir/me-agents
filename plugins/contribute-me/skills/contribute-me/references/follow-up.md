@@ -1,0 +1,61 @@
+# Follow the pull request
+
+## Watch
+
+Run this in the background, with a notification when it ends. `<skill>` is this skill's folder.
+
+```
+node <skill>/scripts/watch-threads.mjs O/R [--thread <number>]...
+```
+
+It covers every issue and PR in `O/R` that involves the user: opened, commented on, assigned or mentioned. A vote does not
+count as involved, so name a thread the user only voted on with `--thread`; later runs remember it until it closes. It
+does not cover Discussions: read one with `gh discussion view <number> -R O/R --comments` when the user asks for news.
+
+An open PR wakes it at once through `gh event listen`, and it looks at everything else every five minutes. It ends at the
+first change by someone else and prints what changed: a comment, a review, the state, title or labels, a conflict, CI that
+starts, fails or finishes.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Something changed. The output names the thread. |
+| `1` | GitHub could not be read for two hours. Fix the cause, then start it again. |
+| `3` | The command was wrong. The output has the usage. |
+| `4` | Seven days passed without a change. Start it again. |
+| `5` | Another chat started a newer watch of the same project and gets the news from now on. Leave it. |
+
+Its last look is stored in `~/.agents/data/contribute-me/`, so a change between two runs still shows. Each time it ends
+with `0`, read the thread in full and start the watch again in the same turn. Tell the user what happened, what it means
+and what you suggest.
+
+Where nothing can run in the background, run it with `--once` whenever the user asks for news: it looks one time and ends.
+
+## Answer a review
+
+1. Check the finding before agreeing with it. Turn it into a failing test where that is possible.
+2. **It is right:** make a small fix with its test yourself. Anything larger is phase 3 again. Either way the fix is a new
+   commit, so the reviewer reads only what changed.
+   **It is wrong or a matter of taste:** collect the evidence and let the user choose between explaining and changing.
+3. Run the checks the fix can break, then the full checklist once.
+4. Show the user the fix and the reply together: what was wrong, the commit that fixes it, how it was checked. After the
+   yes, push, then post the reply.
+
+## Other events
+
+- **A go-ahead on an issue.** The door is open: go on at phase 2.
+- **Approved, or a comment such as "LGTM".** Good news and nothing to do. Merging is the maintainers' step, and GitHub can
+  still show a required review after a comment. Tell the user, and keep the watch running until the merge.
+- **CI waits for approval.** Normal for a new contributor: a maintainer starts it. Nothing to do.
+- **CI fails.** Read the failed step's log and compare it with the default branch. Ours gets a fix, any other gets one line
+  to the user.
+- **Conflict.** Resolve it the way `CONTRIBUTING.md` asks, else by merging `upstream/<default branch>` into the branch, and
+  run the checks again.
+- **Silence.** When the project answers others and this PR has waited much longer than they did, offer the user one short,
+  friendly reminder.
+
+## Finish
+
+- **Merged:** sync the fork, then tell the user when the change reaches a release. Offer to delete the branch in both
+  places and the worktree, and name them in the question. When the contribution was split, the next part starts at the
+  survey.
+- **Closed without a merge:** read why, tell the user, and stop the watch unless another thread still needs it.

@@ -1,0 +1,13 @@
+{
+  "name": "contribute-me",
+  "version": "1.0.0",
+  "description": "Takes your bug fix or idea to someone else's project, from the issue to a merged pull request.",
+  "author": {
+    "name": "Mahmuthan Elbir",
+    "url": "https://github.com/mahelbir"
+  },
+  "repository": "https://github.com/mahelbir/me-agents",
+  "displayName": "Contribute Me",
+  "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/contribute-me",
+  "keywords": ["skill", "open-source", "fork", "pull-request", "github"]
+}
