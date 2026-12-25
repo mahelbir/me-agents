@@ -75,8 +75,8 @@
       "category": "development"
     },
     {
-      "name": "md-improve",
-      "source": "./plugins/md-improve",
+      "name": "agents-md-improve",
+      "source": "./plugins/agents-md-improve",
       "description": "Checks a project's agent instruction files, such as AGENTS.md, against its code and improves them.",
       "category": "productivity"
     }

@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const scriptPath = fileURLToPath(new URL('../scripts/discover.mjs', import.meta.url));
-const fixturesRoot = realpathSync.native(mkdtempSync(join(tmpdir(), 'md-improve-discover-')));
+const fixturesRoot = realpathSync.native(mkdtempSync(join(tmpdir(), 'agents-md-improve-discover-')));
 after(() => rmSync(fixturesRoot, { recursive: true, force: true }));
 
 const gitConfigPath = join(fixturesRoot, 'gitconfig');

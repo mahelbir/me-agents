@@ -1,5 +1,5 @@
 ---
-name: md-improve
+name: agents-md-improve
 description: 'Audit and improve the agent instruction files that already exist in a project — AGENTS.md, CLAUDE.md, AGENTS.local.md, CLAUDE.local.md in any directory (.claude/ and .agents/ included) and any letter case. Scores each file against a quality rubric, cross-checks its documented commands and architecture notes against the real codebase, folds in what changed during the session, and applies targeted edits. Use this skill whenever the user wants project instructions updated, refreshed, reviewed, audited, cleaned up, or checked for drift — including phrasings like "update AGENTS.md", "is CLAUDE.md still accurate", "the agent docs are stale", "document this new pattern for future sessions", or "write down what we just built so Claude remembers it" — even when they never name the file. Also use after a session that added a new layer, command, integration, or convention and the user asks to record it. Not for authoring an AGENTS.md from scratch where none exists, and not for README or general documentation edits.'
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Skill
 ---

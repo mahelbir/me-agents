@@ -1,13 +1,13 @@
 {
-  "name": "md-improve",
-  "version": "3.0.0",
+  "name": "agents-md-improve",
+  "version": "4.0.0",
   "description": "Checks a project's agent instruction files, such as AGENTS.md, against its code and improves them.",
   "author": {
     "name": "Mahmuthan Elbir",
     "url": "https://github.com/mahelbir"
   },
   "repository": "https://github.com/mahelbir/me-agents",
-  "displayName": "MD Improve",
-  "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/md-improve",
+  "displayName": "AGENTS.md Improve",
+  "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/agents-md-improve",
   "keywords": ["skill", "agents-md", "claude-md", "documentation"]
 }
