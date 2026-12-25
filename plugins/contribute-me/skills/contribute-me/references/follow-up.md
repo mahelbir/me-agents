@@ -37,8 +37,9 @@ Where nothing can run in the background, run it with `--once` whenever the user 
    commit, so the reviewer reads only what changed.
    **It is wrong or a matter of taste:** collect the evidence and let the user choose between explaining and changing.
 3. Run the checks the fix can break, then the full checklist once.
-4. Show the user the fix and the reply together: what was wrong, the commit that fixes it, how it was checked. After the
-   yes, push, then post the reply.
+4. Draft the reply: what was wrong, the commit that fixes it, how it was checked. Invoke the `report-me` skill first, for its
+   **Maintainer text** section alone, and apply that section to the reply. Show the user the fix and the reply together.
+   After the yes, push, then post the reply.
 5. When the change is on a `fork-me` branch too, bring the fix there the way its skill says. Otherwise the user's build
    keeps the fault that the review found.
 
@@ -53,7 +54,7 @@ Where nothing can run in the background, run it with `--once` whenever the user 
 - **Conflict.** Resolve it the way `CONTRIBUTING.md` asks, else by merging `upstream/<default branch>` into the branch, and
   run the checks again.
 - **Silence.** When the project answers others and this PR has waited much longer than they did, offer the user one short,
-  friendly reminder.
+  friendly reminder, drafted by the same section as a review reply.
 
 ## Finish
 

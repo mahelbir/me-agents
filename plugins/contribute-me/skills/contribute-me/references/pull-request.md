@@ -26,15 +26,13 @@ merged.
 
 ## 4. Write the body
 
+Before drafting, invoke the `report-me` skill for its **Maintainer text** section alone, and apply that section to the title
+and the body. This starts no report: phase 1 stays as the survey left it. For the PR itself:
+
 - Fill in the project's template field by field. Without one: what changes for the user, how it was checked, the issue
   if there is one.
 - Every number and every "passes" comes from a run or a query you can point to. Name what was not checked, such as a
   platform nobody tried.
-- A field that asks for the contributor's own words, or a project that bans AI text there, gets the user's words. Ask what
-  they were doing, what got in the way and what they want, quote what they already said in the chat, and correct only
-  spelling and grammar. Follow the project's rule on disclosing AI use.
-- Before drafting, invoke the prose skill for the project's language: `turkish-anti-ai-skill` for Turkish, `no-ai-slop` for
-  any other.
 - A visible change gets a screenshot, before and after where both exist, taken with sample data only.
   `gh pr create --attach` works only with write access to `O/R`: without it, the images go in as public links, or the user
   drags them into the PR.

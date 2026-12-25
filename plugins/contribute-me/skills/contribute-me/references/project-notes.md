@@ -31,9 +31,10 @@ After a yes:
    its default branch when there are no releases, and carries the user's own commits, one per feature. The default branch
    stays a copy of `upstream`. Rename an existing branch and leave it on the release it has: moving it to a newer one is a
    job of its own. PR branches start from `upstream`, so nothing on `fork-me` reaches a PR.
-2. **Write** `.agents/skills/fork-me/SKILL.md` there. Take the writing guidance from the `skill-creator` skill, without its
-   evals, or from `writing-for-agents`. Where the user's agent reads another folder, commit a link to the skill there:
-   `.claude/skills/fork-me` for Claude Code, with `git add -f` if the project ignores that folder.
+2. **Write** `.agents/skills/fork-me/SKILL.md` there. Invoke both `writing-for-agents` and `skill-creator` first, the
+   second without its evals: one says how to write for an agent, the other how a skill is built. Where the user's agent
+   reads another folder, commit a link to the skill there: `.claude/skills/fork-me` for Claude Code, with `git add -f` if
+   the project ignores that folder.
 3. **Fill it** with what was run in this project and worked, and with the lessons. Leave out what the project's docs or this
    skill already say. The fork may be public, so names, signing identities and home paths stay out: read them from the
    machine when a command needs them. These parts, each only if the project has it:

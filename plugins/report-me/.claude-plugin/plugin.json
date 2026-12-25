@@ -1,6 +1,6 @@
 {
   "name": "report-me",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Writes bug reports and feature requests, and posts them once you approve.",
   "author": {
     "name": "Mahmuthan Elbir",

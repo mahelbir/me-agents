@@ -8,6 +8,16 @@ allowed-tools: Skill
 
 A maintainer reads the report cold: they never saw our setup and they owe us nothing. A report that turns out to be our own mistake, or a copy of an existing one, costs their time and our credibility. So a report goes out only after three gates: the bug or the missing feature is **theirs**, no **near match** already covers it, and the user approved the exact text.
 
+## Maintainer text
+
+These rules hold for every text a maintainer reads: an issue, a comment, a pull request. Another skill that writes one may invoke this skill for this section alone. Then apply it to that text and go straight back to that skill: the scans and the steps below belong to a report.
+
+- **Language:** the language the repo's issues and README use, whatever language the chat uses.
+- **Prose skill.** The reader is a human maintainer, so the prose skill is a human one. **REQUIRED SUB-SKILL:** invoke `turkish-anti-ai-skill` for a Turkish repo, `no-ai-slop` for any other, through the Skill tool before drafting. `writing-for-agents` is for text that agents read and does not apply here.
+- **The user's own words.** Where the project bans AI text, or a field asks for the author's own words, the user writes that text. Ask for it before you draft: what they were doing, what got in the way and what they want. Quote what they already said in the chat, and correct only spelling and grammar.
+- **AI use:** follow the project's rule on disclosing it.
+- **Private data.** Before saving, replace it with placeholders: home paths with the user's name, hostnames, tokens, emails, private repository and company names.
+
 ## Parallel scans
 
 When the user names an existing issue, or one quick tracker search finds the exact same report, read that thread and the PRs linked to it first. The scans still run, because the tracker holds rival PRs and earlier answers, and the rules say what may be posted there. Only the template and the new-issue draft fall away.
@@ -88,13 +98,15 @@ Done when: every search ran and every near match has a verdict.
 
 - Templates. GitHub: `.github/ISSUE_TEMPLATE/` (`.yml` forms and `.md`), `.github/ISSUE_TEMPLATE.md`, `ISSUE_TEMPLATE.md`, `docs/ISSUE_TEMPLATE.md`, and the owner's `.github` repository, which holds org-wide defaults. GitLab: `.gitlab/issue_templates/`. Pick the one that fits the finding (bug, regression, feature). `ISSUE_TEMPLATE/config.yml` may disable blank issues or send questions to Discussions or a forum: follow it.
 - `CONTRIBUTING.md`: title format, required details, issue language, AI-use disclosure policy.
-- Language: the language the repo's issues and README use, whatever language the chat uses. The reader is a human maintainer, so the prose skill is a human one. **REQUIRED SUB-SKILL:** invoke `turkish-anti-ai-skill` for a Turkish repo, `no-ai-slop` for any other, through the Skill tool before step 4. `writing-for-agents` is for text that agents read and does not apply here.
+- The issues and the README: the language, which picks the prose skill ([Maintainer text](#maintainer-text)).
 
 Read remote files through `gh api` / `glab api`, or a shallow clone in the scratchpad when there are several.
 
 Done when: the template (or its absence), the routing rules, the CONTRIBUTING rules and the writing language are known.
 
 ## 4. Write the draft
+
+Every draft follows [Maintainer text](#maintainer-text).
 
 With a template, follow it field by field. A YAML form is posted as a plain body, so rebuild what GitHub renders for a form submission: each field as `### <label>` followed by its value, `_No response_` for an empty optional field, checkboxes as `- [X] <label>`. Tick only boxes that are true. Maintainers and their bots read this shape.
 
@@ -105,15 +117,11 @@ Without a template, keep it short and exact:
 - Feature title: the capability we need.
 - Feature body: the use case (what we are trying to do, and why); what we tried, with each close candidate from step 1 and why it falls short; the behaviour we propose; links to related issues.
 
-Where the project bans AI text in issues or comments, or a field asks for the reporter's own words, the user writes that text. Ask for it before you draft: what they were doing, what got in the way and what they want. Quote what they already said in the chat, and correct only spelling and grammar.
-
 A vote needs no draft: a reaction counts the user in without a notification to everyone on the thread. A comment on a duplicate earns that notification with a use case or a fact the thread does not have yet. It is one or two plain sentences: we hit the same problem (or need the same feature), and our use case. For example: "I'd like this too. I use both apps on the same Mac, and I get confused about which one is which." A bug comment adds one line with our version and OS. Anything more goes in only when the thread lacks it and it helps the maintainer fix the problem, such as a shorter reproduction or a workaround. What we checked and ruled out goes to the user at step 5.
-
-Before saving, replace private data with placeholders: home paths with the user's name, hostnames, tokens, emails, private repository and company names.
 
 Save to the session scratchpad (or a new folder in the system temp directory): `<repo>-issue.md` with `# <title>` as line 1, a blank line, then the body; or `<repo>-issue-<number>-comment.md` with the body only. Screenshots and logs that help go beside it as files.
 
-Done when: the draft file exists, every template field is filled, the private-data pass ran, and the prose skill from step 3 passed over it.
+Done when: the draft file exists, every template field is filled, and every rule of Maintainer text was applied to it.
 
 ## 5. Approval gate
 
