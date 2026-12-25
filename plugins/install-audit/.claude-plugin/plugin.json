@@ -1,13 +1,13 @@
 {
-  "name": "software-audit",
-  "version": "2.0.1",
+  "name": "install-audit",
+  "version": "3.0.0",
   "description": "Checks an open-source app or browser extension for malicious code before you install or update it.",
   "author": {
     "name": "Mahmuthan Elbir",
     "url": "https://github.com/mahelbir"
   },
   "repository": "https://github.com/mahelbir/me-agents",
-  "displayName": "Software Audit",
-  "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/software-audit",
+  "displayName": "Install Audit",
+  "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/install-audit",
   "keywords": ["skill", "security", "browser-extension", "chrome", "supply-chain"]
 }

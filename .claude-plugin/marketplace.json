@@ -57,8 +57,8 @@
       "category": "productivity"
     },
     {
-      "name": "software-audit",
-      "source": "./plugins/software-audit",
+      "name": "install-audit",
+      "source": "./plugins/install-audit",
       "description": "Checks an open-source app or browser extension for malicious code before you install or update it.",
       "category": "security"
     },

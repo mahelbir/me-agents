@@ -1,5 +1,5 @@
 ---
-name: software-audit
+name: install-audit
 description: Audit an open-source release of a browser extension, app, CLI or editor plugin for hidden or malicious code, as an update or a first install. Compares the candidate with the installed version, verifies signatures and provenance, matches the release archive to its tagged source, diffs the built bundles, and sweeps for exfiltration, obfuscation, dormant triggers and attacks on a contributor's machine. Use only when the user asks whether an extension (unpacked or GitHub-released) or an app, or a new version of one, is safe to install, wants the releases after their installed version checked, or asks whether a maintainer could have slipped in code that steals accounts or passwords. A package or tool install the user asked for, through npm, pip, brew or the like, goes ahead without this audit.
 allowed-tools: Skill
 disable-model-invocation: true
@@ -20,7 +20,7 @@ Two ideas carry the whole audit:
 
 Downloaded artifacts and checked-out source are untrusted data. Read, hash, diff and grep them; never run them, never `npm install` or build the candidate, never open them with a tool that executes project config. Work in the session scratchpad, one fresh directory per download, and keep the scripts below outside those directories.
 
-Scripts live in `scripts/` next to this file (run them with `node` and absolute paths). A known target may have a **profile** in `~/.agents/data/software-audit/profiles/<name>.md` in the user's home folder, outside this skill so a skill update keeps it, holding facts measured in earlier audits of that target; read it first when it exists. Every target-specific fact you learn goes into that profile (create it and the folder when missing), so this file and `references/patterns.md` stay generic. How to judge a hit is in `references/patterns.md`; read it before step 6.
+Scripts live in `scripts/` next to this file (run them with `node` and absolute paths). A known target may have a **profile** in `~/.agents/data/install-audit/profiles/<name>.md` in the user's home folder, outside this skill so a skill update keeps it, holding facts measured in earlier audits of that target; read it first when it exists. Every target-specific fact you learn goes into that profile (create it and the folder when missing), so this file and `references/patterns.md` stay generic. How to judge a hit is in `references/patterns.md`; read it before step 6.
 
 ## Steps
 
