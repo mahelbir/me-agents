@@ -9,7 +9,7 @@ const ESM_PATH = path.join(ROOT, "dist/index.mjs");
 const CJS_PATH = path.join(ROOT, "dist/index.cjs");
 
 const buildAvailable = existsSync(ESM_PATH) && existsSync(CJS_PATH);
-const skipReason = buildAvailable ? false : "build artifacts missing — run `npm run build` first";
+const skipReason = buildAvailable ? false : "build artifacts missing — run `pnpm run build` first";
 
 const esm = buildAvailable ? await import(ESM_PATH) : null;
 const cjsMod = buildAvailable ? await import(CJS_PATH) : null;

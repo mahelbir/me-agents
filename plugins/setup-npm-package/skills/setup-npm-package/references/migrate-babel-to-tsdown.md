@@ -5,7 +5,7 @@ explicitly asks to migrate an existing Babel-based dual ESM+CJS package over to 
 fresh-package bootstraps.
 
 The migration is mechanical but touches several files. The end state matches Variant B in `../SKILL.md` (tsdown,
-`dist/`, `.npmrc`, sort-package-json field order). Read that section first if you need a refresher on the target shape.
+`dist/`, pnpm, sort-package-json field order). Read that section first if you need a refresher on the target shape.
 
 ## What changes
 
@@ -16,8 +16,7 @@ The migration is mechanical but touches several files. The end state matches Var
 | Output dir              | `lib/esm/` + `lib/cjs/`                       | `dist/` (flat)                                                               |
 | Output extensions       | `.mjs` / `.cjs` (via `--out-file-extension`)  | `.mjs` / `.cjs` (via `fixedExtension: true`)                                 |
 | Build scripts           | `build:esm` + `build:cjs` + `build` (chained) | single `build` command                                                       |
-| Cross-platform lockfile | not needed (no native bindings)               | needs `.npmrc include=optional` (Rolldown ships per-platform N-API bindings) |
-| Lockfile recovery       | manual `npm i`                                | dedicated `relock` script                                                    |
+| Package manager         | npm (`package-lock.json`)                     | pnpm (`pnpm-lock.yaml`, version set in `packageManager`)                     |
 
 Public API and the `exports` map's *keys* (`.`, `./node`, etc.) do not change. Only the **target paths** inside
 `exports` change, so the migration is a **semver MINOR or PATCH** (not breaking) — consumers' import statements still
@@ -65,28 +64,23 @@ e.g., `["src/index.js", "src/node.js"]`).
 The defaults (`platform: "node"`, `target: "node18"`, `fixedExtension: true`, `clean: true`) are right for most cases.
 Only change `target` if the package's `engines.node` is higher.
 
-### 4. Add `.npmrc`
+### 4. Switch CI to pnpm
 
-```bash
-echo "include=optional" > .npmrc
-```
-
-This is critical: Rolldown's native bindings are platform-specific optional dependencies. Without this flag,
-`npm install` on macOS won't write Linux's transitive deps (`@emnapi/*`) into the lockfile, and CI's `npm ci` on Linux
-will fail with `Missing: @emnapi/core from lock file`.
+Skip this step when the package already uses pnpm. Otherwise replace the package's CI file with `../assets/github-ci.yml`
+or `../assets/gitlab-ci.yml` and carry its custom steps over. Keep the CI file's name: the npm Trusted Publisher binding
+names it.
 
 ### 5. Rewrite `package.json`
 
 The shape needs to change in several places. Edit in this order:
 
-**Scripts** — replace the build script and add `relock`:
+**Scripts** — replace the build script:
 
 ```json
 "scripts": {
   "build": "tsdown",
   "test": "node --test",
-  "prepublishOnly": "npm run build && npm test",
-  "relock": "rm -rf node_modules package-lock.json && NODE_ENV= npm install --include=dev --include=optional"
+  "prepublishOnly": "pnpm run build && pnpm test"
 }
 ```
 
@@ -103,11 +97,11 @@ Scripts go in lifecycle order, not alphabetical — see SKILL.md's "Field order"
 **Add** (if missing):
 
 - `"engines": { "node": ">=18.0.0" }` — documents the Node baseline.
-  qualify; packages that register global handlers or run init code on import do not).
+- `"packageManager": "pnpm@<version>"` and `"repository"` — SKILL.md's Phase 3 says which values.
 
-**Add `tsdown` to `devDependencies`** at its latest release, as a caret range of the version `npm view tsdown version` prints.
+**Add `tsdown` to `devDependencies`** at its latest release, as a caret range of the version `pnpm view tsdown version` prints.
 
-**Field order** — once the edits are done, run `npx sort-package-json package.json` to put everything in the canonical
+**Field order** — once the edits are done, run `pnpm dlx sort-package-json package.json` to put everything in the canonical
 order. Within `scripts`, keys also get sorted alphabetically.
 
 ### 6. Update `.gitignore`
@@ -115,21 +109,10 @@ order. Within `scripts`, keys also get sorted alphabetically.
 Replace any `lib/` or `/lib/` entry with `dist/` (or `/dist/`). If the project already had `lib/` gitignored, drop the
 old entry — keeping both is harmless but noisy.
 
-### 7. Regenerate the lockfile (cross-platform clean)
+### 7. Write the pnpm lockfile
 
-```bash
-npm run relock
-```
-
-This deletes `node_modules` + `package-lock.json` and reinstalls with all platform variants resolved. Verify with:
-
-```bash
-grep "node_modules/@emnapi" package-lock.json
-```
-
-You should see three entries (`core`, `runtime`, `wasi-threads`). If only `wasi-threads` shows up, the install missed
-the cross-platform bindings — rerun with `npm install --force --include=dev --include=optional` to break out of cached
-resolution.
+Follow step 8a in `../SKILL.md`, with its `package-lock.json` branch when the package comes from npm. The step is done
+when `pnpm install --frozen-lockfile` passes and `package-lock.json` is gone.
 
 ### 8. Update tests, instruction files, and any other `lib/`-referencing files
 
@@ -138,8 +121,11 @@ not assume it matches `../assets/build.test.js` by inspection.**
 
 ```bash
 grep -rn 'lib/esm\|lib/cjs\|/lib/' --include='*.js' --include='*.md' --include='*.MD' --include='*.json' --include='*.yml' . \
-  | grep -v node_modules | grep -v package-lock
+  | grep -v node_modules
 ```
+
+When the package came from npm, sweep the same files for `npm run`, `npm ci`, `npm test`, `npx` and `relock` too. The
+README's `npm i <package>` line stays: it speaks to consumers.
 
 Typical hits: `tests/build.test.js` (`ESM_PATH` / `CJS_PATH` constants → `dist/index.mjs` + `dist/index.cjs`),
 instruction files such as `AGENTS.md`, `CLAUDE.md` and their `.local` variants in any letter case (Babel / `.babelrc` /
@@ -148,12 +134,12 @@ instruction files such as `AGENTS.md`, `CLAUDE.md` and their `.local` variants i
 ### 9. Verify
 
 ```bash
-npm run build                    # should produce dist/<name>.{mjs,cjs} and a shared <name>-<hash>.cjs chunk
+pnpm run build                   # should produce dist/<name>.{mjs,cjs} and a shared <name>-<hash>.cjs chunk
 ls dist/                         # confirm expected files
-npm test                         # should pass, including any updated parity/build tests
+pnpm test                        # should pass, including any updated parity/build tests
 ```
 
-**Confirm `skipped 0`** in the `npm test` summary. If build.test.js shows `# build artifacts missing` while `dist/`
+**Confirm `skipped 0`** in the `pnpm test` summary. If build.test.js shows `# build artifacts missing` while `dist/`
 exists, Step 8 was incomplete — fix `ESM_PATH` / `CJS_PATH` in `tests/build.test.js` and rerun until skip count is
 zero.
 
@@ -168,7 +154,7 @@ Treat the migration as a single conventional commit:
 ```bash
 git add -A
 git commit -m "build: migrate from babel to tsdown"
-npm version patch                # 17.0.0 → 17.0.1 (or minor if you want to signal the build-system change)
+pnpm version patch               # 17.0.0 → 17.0.1 (or minor if you want to signal the build-system change)
 git push --follow-tags
 ```
 
@@ -181,10 +167,6 @@ build paths. Don't use MAJOR unless an `exports` key was actually removed or ren
   changes. Stable across rebuilds of the same source.
 - **`tsdown` build log shows `[ESM] dist/index.mjs` then `[CJS] dist/index.cjs` separately.** That's two parallel build
   passes by design, not duplicate work.
-- **`npm warn using --force` during `relock`.** The `relock` script does not use `--force` by default. If you ran it
-  manually with `--force`, the warning is harmless — it just disables peer-dep / engines / lockfile-integrity guards for
-  the duration of that install. Bundlers like Rolldown sometimes need this when first regenerating a stuck lockfile, but
-  it shouldn't be a steady-state thing.
 
 ## When this migration is NOT a good idea
 

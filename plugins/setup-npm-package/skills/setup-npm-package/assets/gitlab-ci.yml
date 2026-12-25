@@ -3,11 +3,13 @@ stages:
   - publish
 
 default:
-  image: node:24-alpine
+  image: ghcr.io/pnpm/pnpm:12
+  before_script:
+    - pnpm runtime set node $NODE_VERSION -g
+    - pnpm install --frozen-lockfile
 
 test:
   stage: test
-  image: node:${NODE_VERSION}-alpine
   parallel:
     matrix:
       - NODE_VERSION: ["22", "24", "26"]
@@ -16,13 +18,14 @@ test:
     - if: $CI_COMMIT_BRANCH
     - if: $CI_COMMIT_TAG
   script:
-    - npm ci
-    - npm run typecheck --if-present
-    - npm run build --if-present
-    - npm test
+    - pnpm run --if-present typecheck
+    - pnpm run --if-present build
+    - pnpm test
 
 publish-npm:
   stage: publish
+  variables:
+    NODE_VERSION: "24"
   id_tokens:
     NPM_ID_TOKEN:
       aud: npm:registry.npmjs.org
@@ -30,7 +33,7 @@ publish-npm:
       aud: sigstore
   rules:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
-  before_script:
+  script:
     - PKG_VERSION=$(node -p "require('./package.json').version")
     - TAG_VERSION=${CI_COMMIT_TAG#v}
     - |
@@ -38,6 +41,4 @@ publish-npm:
         echo "Version mismatch: package.json=$PKG_VERSION tag=$CI_COMMIT_TAG"
         exit 1
       fi
-  script:
-    - npm ci
-    - npm publish
+    - pnpm publish

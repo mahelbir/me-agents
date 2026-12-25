@@ -1,13 +1,13 @@
 ---
 name: setup-npm-package
-description: Bootstrap an npm package with OIDC Trusted Publishing. Supports GitHub Actions or GitLab CI, optionally with a tsdown-based dual ESM+CJS build to dist/ from JavaScript or TypeScript source. On GitHub, tags also publish a GitHub Release with a git-cliff changelog, and Dependabot can be wired up for grouped weekly dependency updates. Triggered explicitly with /setup-npm-package.
+description: Bootstrap an npm package with pnpm and OIDC Trusted Publishing. Supports GitHub Actions or GitLab CI, optionally with a tsdown-based dual ESM+CJS build to dist/ from JavaScript or TypeScript source. On GitHub, tags also publish a GitHub Release with a git-cliff changelog, and Dependabot can be wired up for grouped weekly dependency updates. Triggered explicitly with /setup-npm-package.
 allowed-tools: Skill
 disable-model-invocation: true
 ---
 
 # NPM Package Bootstrap
 
-Bootstrap an npm package that publishes to public npm via **OIDC Trusted Publishing**, with Node's built-in test runner and a two-stage CI (test on every change, publish on `vX.Y.Z` tags). On GitHub, a third job also creates a GitHub Release on each tag, with changelog notes generated from commit history by git-cliff (GitLab does not get this — see Phase 6).
+Bootstrap an npm package that is managed with **pnpm** and publishes to public npm via **OIDC Trusted Publishing**, with Node's built-in test runner and a two-stage CI (test on every change, publish on `vX.Y.Z` tags). On GitHub, a third job also creates a GitHub Release on each tag, with changelog notes generated from commit history by git-cliff (GitLab does not get this — see Phase 6).
 
 Two axes the user picks in Phase 1:
 
@@ -20,13 +20,13 @@ Most file content lives in `assets/`. Phases below tell you which template to co
 
 ## Scope: what this skill does and does not do
 
-This skill **writes files only**. All git operations (`git init`, `git commit`, `git push`), npm install of dependencies, `npm version`, and `npm publish` are intentionally left to the user. Claude must hand them as instructions, never execute them. The user wants explicit control over every commit, tag, and publish that hits their repos and the registry — confirm with them before running anything that mutates git or npm state.
+This skill **writes files only**. All git operations (`git init`, `git commit`, `git push`), `pnpm install`, `pnpm version`, and `pnpm publish` are intentionally left to the user. Claude must hand them as instructions, never execute them. The user wants explicit control over every commit, tag, and publish that hits their repos and the registry — confirm with them before running anything that mutates git or npm state.
 
 ## Phase 0 — Read the room
 
 Before creating files:
 
-1. Run `ls -la` on the project root and check whether files already exist (`package.json`, `src/`, `tests/`, `.gitlab-ci.yml`, `.github/workflows/`, `.github/dependabot.yml`, `tsdown.config.js`, `tsdown.config.ts`, `tsconfig.json`, `.npmrc`, `.gitignore`, and any instruction file: `AGENTS.md`, `CLAUDE.md` or a `.local` variant in any letter case, at the root or under `.claude/` or `.agents/`). If anything exists, do not silently overwrite — diff and ask before replacing.
+1. Run `ls -la` on the project root and check whether files already exist (`package.json`, `src/`, `tests/`, `.gitlab-ci.yml`, `.github/workflows/`, `.github/dependabot.yml`, `tsdown.config.js`, `tsdown.config.ts`, `tsconfig.json`, `pnpm-workspace.yaml`, another package manager's lockfile such as `package-lock.json`, `.npmrc`, `.gitignore`, and any instruction file: `AGENTS.md`, `CLAUDE.md` or a `.local` variant in any letter case, at the root or under `.claude/` or `.agents/`). If anything exists, do not silently overwrite — diff and ask before replacing.
 2. If `.git/` already exists with commits, treat the repo as in-progress. Do not initialize git here — the user will do that themselves later (Phase 8 hand-off).
 
 ## Phase 1 — Ask the user
@@ -38,14 +38,14 @@ Use AskUserQuestion to gather:
 3. **Repository path** — depends on platform:
    - GitHub: `<user-or-org>/<repo>` (e.g., `acme/my-pkg`)
    - GitLab: `<namespace>/<repo>`
-   This is needed for the Trusted Publisher binding step.
+   This is needed for the `repository` field and the Trusted Publisher binding step.
 4. **Build pipeline** — `JavaScript, no build (ESM-only, source ships from src/)`, `JavaScript, tsdown dual ESM+CJS to dist/` or `TypeScript, tsdown dual ESM+CJS with declarations to dist/`. A tsdown option is right when the package needs to support both `import` and `require` consumers; TypeScript is right when the package is written in TypeScript, and it always builds, since consumers need JavaScript and declaration files. Otherwise prefer the no-build option for simplicity. Required. Below, *tsdown* means either tsdown option and *TypeScript* the last one.
 5. **Initial runtime dependencies** — list of npm packages the user already knows they need. May be empty.
 6. **MIT license** — `Add MIT LICENSE` or `Skip — I'll add my own`. When added, the package ships an MIT `LICENSE` file and `package.json` declares `"license": "MIT"`. Skipping leaves licensing entirely to the user.
 7. **package.json** — `Generate package.json` or `Skip — I already have one`. Lets a user with an existing, hand-tuned `package.json` keep it untouched. Phase 0 already checks for an existing file; this question is the explicit opt-out.
 8. **Dependabot** — `Add Dependabot config` or `Skip`. GitHub only; do not ask when the platform answer is GitLab, since Dependabot is GitHub-native and GitLab's equivalent scanning is outside this skill's scope. Adds `.github/dependabot.yml` with grouped weekly dependency PRs and a release cooldown (Phase 6.1). Free on every GitHub repo, public or private, so the only real question is whether the user wants the PR traffic.
 
-Do not ask about version. The package starts at `0.0.0`; the user runs `npm version <minor|major>` themselves after the initial commit to set their first real version.
+Do not ask about version. The package starts at `0.0.0`; the user runs `pnpm version <minor|major>` themselves after the initial commit to set their first real version.
 
 If the user does not respond, default to: package name from any existing `package.json`; CI platform inferred from `git remote -v` (`github.com` → GitHub, `gitlab.com` → GitLab); build pipeline TypeScript when Phase 0 found `tsconfig.json` or `.ts` files in `src/`, otherwise JavaScript with no build; no extra deps; add the MIT license; generate `package.json`; add Dependabot when the platform is GitHub.
 
@@ -64,7 +64,7 @@ project-root/
 ├── .gitignore
 ├── LICENSE                   # MIT, if chosen in Phase 1
 ├── package.json
-└── package-lock.json         # generated when the user runs npm install
+└── pnpm-lock.yaml            # generated when the user runs pnpm install
 ```
 
 **JavaScript with tsdown (dual ESM+CJS):**
@@ -82,11 +82,10 @@ project-root/
 ├── <ci-file>
 ├── .github/dependabot.yml    # GitHub only, if chosen in Phase 1
 ├── tsdown.config.js
-├── .npmrc                    # `include=optional` for cross-platform lockfile
 ├── .gitignore
 ├── LICENSE                   # MIT, if chosen in Phase 1
 ├── package.json
-└── package-lock.json
+└── pnpm-lock.yaml
 ```
 
 **TypeScript with tsdown (dual ESM+CJS with declarations):**
@@ -106,11 +105,10 @@ project-root/
 ├── .github/dependabot.yml    # GitHub only, if chosen in Phase 1
 ├── tsconfig.json             # type-check only, tsdown writes the output
 ├── tsdown.config.ts
-├── .npmrc                    # `include=optional` for cross-platform lockfile
 ├── .gitignore
 ├── LICENSE                   # MIT, if chosen in Phase 1
 ├── package.json
-└── package-lock.json
+└── pnpm-lock.yaml
 ```
 
 If the package needs shared test infrastructure later (e.g., a fake HTTP server, fixture loader), put it in `tests/helpers.js` (`tests/helpers.ts` with TypeScript) or similar — a name outside the runner's test patterns (`*.test.*`, `*-test.*`, `*_test.*`, `test-*`, `test.*`) is skipped automatically.
@@ -119,15 +117,15 @@ Make `src/index.js` if missing — start with `// re-exports go here` so the ent
 
 ## Phase 3 — `package.json`
 
-If the user chose **`Skip — I already have one`** in Phase 1, do not write or overwrite `package.json`. Tell them: *"package.json was not created: I am keeping your file, so add and adjust the fields it needs (exports/files/scripts/license) yourself."* Then skip the rest of this phase **except Phase 3.1** — the `sideEffects` tree-shaking hint is a single safe line worth adding even to a package.json you're otherwise leaving untouched. Otherwise generate it as below.
+If the user chose **`Skip — I already have one`** in Phase 1, do not write or overwrite `package.json`. Tell them: *"package.json was not created: I am keeping your file, so add and adjust the fields it needs (packageManager/repository/exports/files/scripts/license) yourself. CI takes the pnpm version from packageManager and fails without it, and npm rejects a CI publish whose repository does not match the repo it came from."* Then skip the rest of this phase **except Phase 3.1** — the `sideEffects` tree-shaking hint is a single safe line worth adding even to a package.json you're otherwise leaving untouched. Otherwise generate it as below.
 
 This is small enough and parameterized enough that it stays inline. The exact shape depends on the build pipeline choice from Phase 1.
 
-If the user chose to add the MIT license, insert `"license": "MIT"` immediately after `"version"` in any variant (this is its `sort-package-json` position). Omit it when licensing was skipped.
+If the user chose to add the MIT license, insert `"license": "MIT"` immediately after `"repository"` in any variant (this is its `sort-package-json` position). Omit it when licensing was skipped.
 
 ### Field order
 
-Follow the `sort-package-json` convention — this is what Vue, Vite, Nuxt, Next.js, TanStack, Prisma, and most modern monorepos use (via the `sort-package-json` CLI or `prettier-plugin-pkg`). It's not an official npm standard, just the de facto layout the JS ecosystem has converged on. Inside `scripts`, keep a **lifecycle order** (`typecheck` → `build` → `test` and `test:*` variants → `prepublishOnly` → `relock`/maintenance helpers), not alphabetical — this reads as a workflow rather than a dictionary. `sort-package-json` re-sorts `scripts` alphabetically and has no option to skip them, so put `scripts` back in lifecycle order after running it.
+Follow the `sort-package-json` convention — this is what Vue, Vite, Nuxt, Next.js, TanStack, Prisma, and most modern monorepos use (via the `sort-package-json` CLI or `prettier-plugin-pkg`). It's not an official npm standard, just the de facto layout the JS ecosystem has converged on. Inside `scripts`, keep a **lifecycle order** (`typecheck` → `build` → `test` and `test:*` variants → `prepublishOnly` → maintenance helpers), not alphabetical — this reads as a workflow rather than a dictionary. `sort-package-json` re-sorts `scripts` alphabetically and has no option to skip them, so put `scripts` back in lifecycle order after running it.
 
 Canonical order:
 
@@ -137,7 +135,7 @@ Canonical order:
 4. **Bundler hints** — `sideEffects` (see Phase 3.1)
 5. **Module resolution** — `type`, `imports`, `exports`, `main`, `module`, `browser`, `types`
 6. **Package contents** — `bin`, `files`, `workspaces`
-7. **Scripts** — `scripts` (lifecycle order inside: `typecheck` → `build` → `test`/`test:*` → `prepublishOnly` → `relock`/helpers)
+7. **Scripts** — `scripts` (lifecycle order inside: `typecheck` → `build` → `test`/`test:*` → `prepublishOnly` → helpers)
 8. **Dependencies** — `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`, `bundledDependencies`
 9. **Runtime constraints** — `packageManager`, `engines`, `devEngines`, `os`, `cpu`
 10. **Publish config** — `publishConfig`
@@ -147,7 +145,7 @@ Positions that surprise people the first time they see them (these are where con
 - **`engines` lives near the bottom**, with other consumer-environment constraints, not next to `type`. It's a compatibility hint, not part of the module-resolution story.
 - **`publishConfig` is dead last.** It controls publishing behavior and is grouped with end-of-file tooling concerns.
 
-To auto-fix the field order at any time: `npx sort-package-json package.json`, then restore the lifecycle order of `scripts`.
+To auto-fix the field order at any time: `pnpm dlx sort-package-json package.json`, then restore the lifecycle order of `scripts`.
 
 `main`/`module` are legacy fallbacks for tools that don't read `exports`; in 2026 Node 18+ and all modern bundlers honor `exports`, so omit `main` and `module` when `exports` covers every entry. Variant A keeps `main` because it has no `exports` map; Variant C keeps `main` and `types` for TypeScript setups that ignore `exports`.
 
@@ -158,6 +156,10 @@ To auto-fix the field order at any time: `npx sort-package-json package.json`, t
 {
   "name": "<package-name>",
   "version": "0.0.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://<host>/<repository path>.git"
+  },
   "type": "module",
   "main": "src/index.js",
   "files": [
@@ -168,6 +170,7 @@ To auto-fix the field order at any time: `npx sort-package-json package.json`, t
     "test:watch": "node --test --watch"
   },
   "dependencies": {},
+  "packageManager": "pnpm@<pnpm version>",
   "engines": {
     "node": ">=18.0.0"
   },
@@ -183,6 +186,10 @@ To auto-fix the field order at any time: `npx sort-package-json package.json`, t
 {
   "name": "<package-name>",
   "version": "0.0.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://<host>/<repository path>.git"
+  },
   "type": "module",
   "exports": {
     ".": {
@@ -197,13 +204,13 @@ To auto-fix the field order at any time: `npx sort-package-json package.json`, t
     "build": "tsdown",
     "test": "node --test",
     "test:watch": "node --test --watch",
-    "prepublishOnly": "npm run build && npm test",
-    "relock": "rm -rf node_modules package-lock.json && NODE_ENV= npm install --include=dev --include=optional"
+    "prepublishOnly": "pnpm run build && pnpm test"
   },
   "dependencies": {},
   "devDependencies": {
     "tsdown": "^<latest>"
   },
+  "packageManager": "pnpm@<pnpm version>",
   "engines": {
     "node": ">=18.0.0"
   },
@@ -219,6 +226,10 @@ To auto-fix the field order at any time: `npx sort-package-json package.json`, t
 {
   "name": "<package-name>",
   "version": "0.0.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://<host>/<repository path>.git"
+  },
   "type": "module",
   "exports": {
     ".": {
@@ -242,8 +253,7 @@ To auto-fix the field order at any time: `npx sort-package-json package.json`, t
     "build": "tsdown",
     "test": "node --test",
     "test:watch": "node --test --watch",
-    "prepublishOnly": "npm run typecheck && npm run build && npm test",
-    "relock": "rm -rf node_modules package-lock.json && NODE_ENV= npm install --include=dev --include=optional"
+    "prepublishOnly": "pnpm run typecheck && pnpm run build && pnpm test"
   },
   "dependencies": {},
   "devDependencies": {
@@ -251,6 +261,7 @@ To auto-fix the field order at any time: `npx sort-package-json package.json`, t
     "tsdown": "^<latest>",
     "typescript": "^<latest>"
   },
+  "packageManager": "pnpm@<pnpm version>",
   "engines": {
     "node": ">=18.0.0"
   },
@@ -269,30 +280,33 @@ To auto-fix the field order at any time: `npx sort-package-json package.json`, t
 
 If the package ships static resources alongside code (CSV files, JSON, fixtures used at runtime), add the resource directory to `"files"` (e.g., `"resources/*"`) so it's included in the published tarball.
 
-If the user listed runtime dependencies in Phase 1, add them under `"dependencies"` with reasonable version specifiers, but **do not run `npm install` yourself** — list the install command in the Phase 8 hand-off so the user runs it.
+If the user listed runtime dependencies in Phase 1, add them under `"dependencies"` with reasonable version specifiers, but **do not run `pnpm install` yourself** — list the install command in the Phase 8 hand-off so the user runs it.
 
-In Variants B and C, replace each `<latest>` with the version `npm view <dependency> version` prints, and `<latest 18.x>` with the highest version `npm view @types/node@18 version` lists: `@types/node` takes the `engines.node` major, never the latest.
+Replace `<host>` with `github.com` or `gitlab.com`, and `<repository path>` with the path from Phase 1, in its exact letter case. npm compares `repository.url` with the repo a CI publish comes from and rejects the publish when they differ.
+
+Replace `<pnpm version>` with the user's own pnpm version, which `pnpm --version` prints outside any project. When it is older than 11, use the latest one instead, from `pnpm view pnpm version`. `packageManager` is the single place the pnpm version is set: a local pnpm of another version switches to it, and so does CI.
+
+In Variants B and C, replace each `<latest>` with the version `pnpm view <dependency> version` prints, and `<latest 18.x>` with the highest version `pnpm view @types/node@18 version` lists: `@types/node` takes the `engines.node` major, never the latest.
 
 ### Common notes (apply to every variant)
 
 - `"publishConfig.access": "public"` removes the need to pass `--access public` on every publish for scoped packages.
 - The `"test"` script uses parameterless `node --test`, which auto-discovers `*.test.js` files under cwd, and `*.test.ts` files from Node 22.18, where type stripping is on by default. This is stable from Node 18 onward and avoids cross-platform glob expansion quirks.
 - `"engines.node": ">=18.0.0"` documents the supported Node version baseline; tooling like tsdown targets the same floor.
-- `"version": "0.0.0"` is intentional — it's a semver-valid baseline that the user bumps to their real first version after the initial commit (`npm version minor` → `0.1.0`, `npm version major` → `1.0.0`).
+- `"version": "0.0.0"` is intentional — it's a semver-valid baseline that the user bumps to their real first version after the initial commit (`pnpm version minor` → `0.1.0`, `pnpm version major` → `1.0.0`).
 
 ### tsdown-specific notes (Variants B and C)
 
 - **`.mjs` + `.cjs` extensions are deliberate.** Using actual extensions in `exports.import`/`exports.require` removes the need for a per-folder `package.json` override. Node resolves the format from the extension directly. `fixedExtension: true` in the tsdown config enforces this.
 - **Dependencies are externalized automatically.** tsdown treats `dependencies`, `peerDependencies`, and `optionalDependencies` as external — they stay as `require`/`import` calls in the output. Bare specifiers (e.g. `lodash/camelCase.js`) and Node built-ins (`fs`, `crypto`, …) are also kept external. Don't try to "inline" them. A `devDependency` imported from `src/` is bundled into `dist/` instead, so anything consumers must install goes in `dependencies`.
 - **CJS chunking.** When there are multiple entries with shared code, tsdown emits a hashed chunk (`dist/<entry>-<hash>.cjs`) referenced via relative require. The chunk is part of `files: ["dist/**/*"]`, so it ships automatically. Never reference the chunk path from `exports`.
-- **`.npmrc` with `include=optional`** ensures `npm install` resolves cross-platform optional native bindings (Rolldown ships per-platform binaries via N-API). Without it, `npm ci` on Linux fails with `Missing: @emnapi/* from lock file` after a macOS-only `npm install`. See the `relock` script as the escape hatch when lockfile drift recurs (deletes `node_modules` + lockfile and reinstalls cleanly).
-- `prepublishOnly` runs `build` + `test` automatically before `npm publish` (locally and in CI), with `typecheck` first in Variant C, guaranteeing a fresh `dist/` and a passing test suite ship to the registry. The CI publish job intentionally does **not** run `npm run build` separately — `prepublishOnly` is the single source of truth for the publish chain.
-- Tests run against `src/` directly via the Node test runner — no build step is needed before `npm test`. Only the publish path needs `dist/`.
+- `prepublishOnly` runs `build` + `test` automatically before `pnpm publish` (locally and in CI), with `typecheck` first in Variant C, guaranteeing a fresh `dist/` and a passing test suite ship to the registry. The CI publish job intentionally does **not** run `pnpm run build` separately — `prepublishOnly` is the single source of truth for the publish chain.
+- Tests run against `src/` directly via the Node test runner — no build step is needed before `pnpm test`. Only the publish path needs `dist/`.
 
 ### TypeScript-specific notes (Variant C)
 
-- **`tsc` only type-checks.** `tsconfig.json` sets `noEmit`; tsdown writes the JavaScript and the declarations. `node --test` strips types without checking them, so `npm run typecheck` is the only type check: CI and `prepublishOnly` both run it.
-- **Two Node floors.** `engines.node` (18) is what consumers need to run the built JavaScript. `devEngines.runtime` (22.18) is what development needs: the first Node release that strips types by default, so `npm test` runs the `.ts` tests with no build. npm refuses `npm install` on an older Node.
+- **`tsc` only type-checks.** `tsconfig.json` sets `noEmit`; tsdown writes the JavaScript and the declarations. `node --test` strips types without checking them, so `pnpm run typecheck` is the only type check: CI and `prepublishOnly` both run it.
+- **Two Node floors.** `engines.node` (18) is what consumers need to run the built JavaScript. `devEngines.runtime` (22.18) is what development needs: the first Node release that strips types by default, so `pnpm test` runs the `.ts` tests with no build. `pnpm install` stops on an older Node with `ERR_PNPM_BAD_RUNTIME_VERSION`.
 - **`@types/node` follows the `engines.node` floor**, so `tsc` rejects a Node API newer than the oldest supported release. Raise both together.
 - **Declarations per format.** Each `exports` condition carries its own `types` entry, so `import` consumers get `.d.mts` and `require` consumers get `.d.cts`. `main` and `types` are fallbacks for tools that ignore `exports`.
 
@@ -319,12 +333,12 @@ Then choose:
 
 Gated on the Phase 1 license answer:
 
-- **`Add MIT LICENSE`** — copy `assets/LICENSE` to the project root as `LICENSE`, then replace the `<YEAR>` placeholder with the current calendar year (e.g. `2026`) and `<COPYRIGHT_HOLDER>` with the holder: the name the user gives, else the `author` name in an existing `package.json`, else `git config user.name`; ask when all are empty. npm always includes a root `LICENSE` in the published tarball, so no `files` entry is needed. Make sure `package.json` carries `"license": "MIT"` (Phase 3).
+- **`Add MIT LICENSE`** — copy `assets/LICENSE` to the project root as `LICENSE`, then replace the `<YEAR>` placeholder with the current calendar year (e.g. `2026`) and `<COPYRIGHT_HOLDER>` with the holder: the name the user gives, else the `author` name in an existing `package.json`, else `git config user.name`; ask when all are empty. pnpm always includes a root `LICENSE` in the published tarball, so no `files` entry is needed. Make sure `package.json` carries `"license": "MIT"` (Phase 3).
 - **`Skip — I'll add my own`** — write no license file and add no `license` field. Tell the user: *"MIT was not chosen: add your own license (a LICENSE file and the `license` field in package.json)."* Then move on.
 
 ## Phase 5 — Test scaffold
 
-Copy `assets/example.test.js` to `tests/example.test.js` (TypeScript: `assets/example.test.ts` to `tests/example.test.ts`). This is just a placeholder so `npm test` and the CI test stage have something to run before the package has real code. Replace it once the entry point exports something testable.
+Copy `assets/example.test.js` to `tests/example.test.js` (TypeScript: `assets/example.test.ts` to `tests/example.test.ts`). This is just a placeholder so `pnpm test` and the CI test stage have something to run before the package has real code. Replace it once the entry point exports something testable.
 
 Generic test conventions (apply when writing real tests):
 
@@ -332,7 +346,7 @@ Generic test conventions (apply when writing real tests):
 - With TypeScript, tests import from `src/` with the `.ts` extension (`../src/index.ts`) and run with no build.
 - When tests mutate module-level state (singletons, module-scoped configs, env vars), save and restore via `beforeEach` / `afterEach`. Never assume the next test starts from defaults.
 - For Node globals like `Buffer`, `process`, `http`, prefer explicit imports (`import {Buffer} from 'node:buffer'`) when the IDE is otherwise auto-suggesting unrelated packages. Skip if the IDE handles it correctly.
-- **With tsdown**: copy `assets/build.test.js` to `tests/build.test.js`. It loads both `dist/index.mjs` and `dist/index.cjs` after `npm run build` and asserts the two builds expose the same surface — a strong safeguard against build drift. The test skips cleanly if `dist/` doesn't exist (`fs.existsSync`), so it doesn't fail when run before the first build. The test is generic by default; uncomment the seeded-output assertion at the bottom if the package's API is deterministic. With TypeScript, copy `assets/build.test.ts` to `tests/build.test.ts` instead: it also fails when `dist/` lacks `index.d.mts` or `index.d.cts`, and a deterministic API gets the seeded-output comparison as a new test.
+- **With tsdown**: copy `assets/build.test.js` to `tests/build.test.js`. It loads both `dist/index.mjs` and `dist/index.cjs` after `pnpm run build` and asserts the two builds expose the same surface — a strong safeguard against build drift. The test skips cleanly if `dist/` doesn't exist (`fs.existsSync`), so it doesn't fail when run before the first build. The test is generic by default; uncomment the seeded-output assertion at the bottom if the package's API is deterministic. With TypeScript, copy `assets/build.test.ts` to `tests/build.test.ts` instead: it also fails when `dist/` lacks `index.d.mts` or `index.d.cts`, and a deterministic API gets the seeded-output comparison as a new test.
 
 Conventions specific to a domain (HTTP clients, file I/O, child processes, etc.) belong in the project's `AGENTS.md`, not here. This skill stays generic — bundle no testing helpers, and let each package decide what infrastructure it actually needs.
 
@@ -342,20 +356,21 @@ Pick the file based on the platform answer from Phase 1.
 
 ### GitHub Actions
 
-Copy `assets/github-ci.yml` to `.github/workflows/ci.yml`. No substitutions — the template works for any variant. The `test` job runs on every maintained Node line (a 22/24/26 matrix) and runs `npm run typecheck --if-present` and `npm run build --if-present` before `npm test`, so TypeScript is type-checked and the optional ESM/CJS parity test actually exercises `dist/`; a package without those scripts skips them. The `publish-npm` job stays on Node 24, skips the explicit build step and trusts `prepublishOnly` to handle the whole chain, avoiding a redundant second build pass.
+Copy `assets/github-ci.yml` to `.github/workflows/ci.yml`. No substitutions — the template works for any variant. The `test` job runs on every maintained Node line (a 22/24/26 matrix) and runs `typecheck` and `build` before `pnpm test`, so TypeScript is type-checked and the optional ESM/CJS parity test actually exercises `dist/`; a package without those scripts skips them, because `--if-present` stands before the script name (after it, pnpm hands the flag to the script and fails on a missing one). The `publish-npm` job stays on Node 24, skips the explicit build step and trusts `prepublishOnly` to handle the whole chain, avoiding a redundant second build pass.
 
 Critical notes for whoever maintains the file later:
 
 - The workflow filename `ci.yml` must match exactly what the user enters when configuring the npm Trusted Publisher binding on npmjs.com. Renaming the workflow without updating the binding breaks publishes silently.
-- `permissions: id-token: write` is the **only** thing that lets the runner mint OIDC tokens. Without it, `npm publish` falls back to looking for `NPM_TOKEN` and fails.
-- `package-manager-cache: false` on `setup-node@v7` is recommended for release jobs — caching can interfere with deterministic publishes when lockfiles change between branch runs and tag runs.
-- The version-match check rejects mismatched tags (`vX.Y.Z` vs. `package.json` `version`) before the publish call — always release via `npm version <patch|minor|major>`, never hand-craft tags.
-- Trusted Publishing requires npm CLI ≥ 11.5.1 and Node ≥ 22.14.0. Current Node 24 releases bundle npm 11 at or above that version, so the publish job's `node-version: "24"` covers both; Node 22 bundles npm 10 and would need an npm upgrade.
+- `permissions: id-token: write` is the **only** thing that lets the runner mint OIDC tokens. Without it, `pnpm publish` falls back to a stored token, finds none and fails.
+- **`pnpm/setup`** installs pnpm in the version `packageManager` names, then Node, then the dependencies, so the jobs have no install step of their own. `require-lockfile: true` makes that a frozen install and fails when `pnpm-lock.yaml` is missing. Its store cache is off by default; keep it off in `publish-npm`, so a release is built only from the lockfile.
+- **`pnpm/setup` is pinned to a commit hash** because it is third-party code in the job that can publish, and a version tag can be moved to other code. Keep the version comment beside the hash: Dependabot updates both together.
+- The version-match check rejects mismatched tags (`vX.Y.Z` vs. `package.json` `version`) before the publish call — always release via `pnpm version <patch|minor|major>`, never hand-craft tags.
+- pnpm does the Trusted Publishing exchange itself from version 11 on, so the npm CLI plays no part in the publish job. Its git checks accept the detached HEAD of a tag checkout in CI.
 
-**The `github-release` job (GitHub only).** It runs after `publish-npm` on tag pushes and creates a GitHub Release whose notes are generated from commit history by **git-cliff** — no PRs, no external service, no `cliff.toml`. This is deliberate: it works with a direct-to-`main` + `npm version` flow, where GitHub's own auto-generated notes (which are PR-centric) would come out empty. Why each piece is there:
+**The `github-release` job (GitHub only).** It runs after `publish-npm` on tag pushes and creates a GitHub Release whose notes are generated from commit history by **git-cliff** — no PRs, no external service, no `cliff.toml`. This is deliberate: it works with a direct-to-`main` + `pnpm version` flow, where GitHub's own auto-generated notes (which are PR-centric) would come out empty. Why each piece is there:
 
 - **`fetch-depth: 0`** is required — git-cliff needs the full history and tags to compute the `previous-tag..current-tag` range. A shallow clone (the Actions default) yields empty notes.
-- **`--skip-commit ${{ github.sha }}`** drops the `npm version` bump commit (the bare `X.Y.Z` commit the tag points at) from the changelog. On a tag push `github.sha` is exactly that commit, and each release range contains exactly one such commit (its tip), so a single skip is always correct. Note git-cliff's `--skip-commit` needs the **full** SHA — a short hash silently does nothing, and `github.sha` is always full.
+- **`--skip-commit ${{ github.sha }}`** drops the `pnpm version` bump commit (the bare `X.Y.Z` commit the tag points at) from the changelog. On a tag push `github.sha` is exactly that commit, and each release range contains exactly one such commit (its tip), so a single skip is always correct. Note git-cliff's `--skip-commit` needs the **full** SHA — a short hash silently does nothing, and `github.sha` is always full.
 - **`GIT_CLIFF__GIT__FILTER_UNCONVENTIONAL: false`** keeps non-conventional commits in the notes instead of dropping them, so nothing disappears silently. git-cliff lets any config key be overridden by an env var with the `GIT_CLIFF__SECTION__KEY` prefix — that's how the whole setup stays file-free.
 - **`permissions: contents: write`** is what lets the job create the Release; it overrides the file's top-level `contents: read` for this job only.
 - Versioning stays fully manual — git-cliff only renders notes, it never decides the version. With the default config, `feat`/`fix` get their own sections and everything else (including `build`/`chore`) lands under a generic "Other" group. Drop in a `cliff.toml` later if you want custom section titles or emoji.
@@ -368,12 +383,13 @@ Copy `assets/gitlab-ci.yml` to `.gitlab-ci.yml`. No substitutions needed — the
 
 Critical notes:
 
-- The `test` job runs once per maintained Node line through `parallel:matrix` (`node:<version>-alpine`, 22/24/26) and runs `typecheck` and `build` with `--if-present` before `npm test`, matching GitHub.
-- `node:24-alpine` is the publish base — it ships with npm 11.x which supports OIDC trusted publishing out of the box. **Do not** add `npm install -g npm@latest` to the job. On alpine images this self-update partially overwrites npm's own `node_modules` mid-run and breaks with `Cannot find module 'promise-retry'`. If you must run on an older Node base, use `corepack` instead of self-upgrade.
+- **The image is pnpm's own, `ghcr.io/pnpm/pnpm`, and holds no Node.** The shared `before_script` installs the Node line `NODE_VERSION` names with `pnpm runtime set node … -g`, then the dependencies from the lockfile. A `node:*` image is the wrong base here: it has no pnpm, and from Node 25 on no Corepack to fetch it with.
+- The image tag names only the pnpm major; the exact version still comes from `packageManager`. Raise the tag when `packageManager` moves to a new major.
+- The `test` job runs once per maintained Node line through `parallel:matrix` (22/24/26), with the same steps as on GitHub; the publish job sets `NODE_VERSION` to 24. A job that gets its own `before_script` replaces the shared one, so repeat those two lines there.
 - `aud` for `NPM_ID_TOKEN` must be exactly `npm:registry.npmjs.org`.
 - `SIGSTORE_ID_TOKEN` (`aud: sigstore`) is harmless to include even on private repos — sigstore provenance only activates for public repos but the token is otherwise ignored.
-- The version-match check (`PKG_VERSION` vs `TAG_VERSION`) catches a forgotten `npm version` bump before the publish call wastes a slot on the registry.
-- The publish job runs only `npm ci && npm publish` — `prepublishOnly` (in `package.json`) handles build + test in one pass. Packages without a `build` script skip silently because their `prepublishOnly` is just `npm test` (or absent).
+- The version-match check (`PKG_VERSION` vs `TAG_VERSION`) catches a forgotten `pnpm version` bump before the publish call wastes a slot on the registry.
+- After the install the publish job runs only that check and `pnpm publish` — `prepublishOnly` (in `package.json`) handles build + test in one pass. A package without a build has no `prepublishOnly`, so it publishes straight away.
 
 ## Phase 6.1 — Dependabot (GitHub only)
 
@@ -391,11 +407,10 @@ What the template does, and why it is shaped this way:
 
 One trap worth stating before the user goes looking for PRs: **the file does nothing until it lands on the default branch**, and scheduled version updates are a separate mechanism from security alerts. Step 8h covers both.
 
-## Phase 6.5 — tsdown config, `tsconfig.json` + `.npmrc` (only if tsdown was chosen)
+## Phase 6.5 — tsdown config + `tsconfig.json` (only if tsdown was chosen)
 
 1. Copy `assets/tsdown.config.js` to project root (TypeScript: `assets/tsdown.config.ts`).
 2. TypeScript only: copy `assets/tsconfig.json` to project root.
-3. Copy `assets/npmrc` to `.npmrc` at project root (note: the asset is stored without the leading dot to avoid filesystem oddities — rename it on copy).
 
 Notes:
 
@@ -407,7 +422,7 @@ Notes:
 - TypeScript: `tsconfig.json` follows Node's recommended type-stripping setup — `module: "nodenext"`, `verbatimModuleSyntax` (type-only imports use `import type`), `erasableSyntaxOnly` (no `enum`, `namespace` or parameter properties, which Node cannot strip) and `allowImportingTsExtensions` (relative imports keep `.ts`).
 - TypeScript: `isolatedDeclarations` (it needs `declaration`) makes every export carry an explicit type, so tsdown writes declarations with the fast oxc generator instead of falling back to the experimental TypeScript 7 backend.
 - TypeScript: `target` and `lib` `es2022` match the Node 18 floor, so `tsc` rejects built-ins newer than consumers have. `include` covers `src`, `tests` and `tsdown.config.ts`.
-- `.npmrc include=optional` is critical: Rolldown ships platform-specific native bindings via optional dependencies. Without this flag, `npm install` on one platform omits the other platforms' optional transitive deps (e.g. `@emnapi/core`, `@emnapi/runtime`) from the lockfile, and `npm ci` on CI fails with "Missing from lock file". The flag makes every install fully resolve all platform variants. If lockfile drift recurs after a dep upgrade, run `npm run relock` to wipe `node_modules` + lockfile and reinstall cleanly with `--include=dev --include=optional`.
+- Rolldown ships its native bindings as one optional dependency per platform. `pnpm-lock.yaml` lists all of them whatever platform it was written on, so a lockfile from macOS installs on Linux CI with no setting for it.
 
 ## Phase 6.7 — `.gitignore`
 
@@ -415,18 +430,19 @@ Notes:
 
 Then check the result:
 
-- With tsdown, `dist/` is ignored: build output is regenerated on `npm publish` via `prepublishOnly` (locally) or the CI publish step. Add `dist/` if it is missing.
-- No root pattern such as `/test*` or `test/` is left: it would swallow the `tests/` directory and turn `npm test` in CI into a no-op. Remove any such line.
+- With tsdown, `dist/` is ignored: build output is regenerated on `pnpm publish` via `prepublishOnly` (locally) or the CI publish step. Add `dist/` if it is missing.
+- No root pattern such as `/test*` or `test/` is left: it would swallow the `tests/` directory and turn `pnpm test` in CI into a no-op. Remove any such line.
+- Neither `pnpm-lock.yaml` nor `pnpm-workspace.yaml` is ignored: CI installs from both.
 
 ## Phase 7 — Instruction file
 
 If the project already has an instruction file (any member of the `AGENTS.md` / `CLAUDE.md` family found in Phase 0), merge the template's content into it. Otherwise copy `assets/AGENTS.md.template` → `AGENTS.md` at the project root. Either way, resolve the template:
 
 - Replace `<package-name>` with the package name.
-- Each bracket opens with a label; a label at the end of a heading covers its whole section. Keep the brackets whose label matches the Phase 1 answers — `No build`, `tsdown` (either tsdown option), `JavaScript`, `TypeScript`, `GitHub`, `GitLab` — with the brackets and label removed, and delete the rest.
+- Each bracket opens with a label. Keep the brackets whose label matches the Phase 1 answers — `No build`, `tsdown` (either tsdown option), `JavaScript`, `TypeScript`, `GitHub` — with the brackets and label removed, and delete the rest.
 - Replace each `[Fill in: …]` with project-specific content from what was created and what the user told you about the package's intent, or delete it when there is nothing to say yet.
 
-The file is done when no label, `[Fill in: …]` or `<package-name>` is left. It documents **only project-specific architecture** — singleton invariants, mutable module-level configs, exception types, code-style choices that differ from defaults, and the build rules the template already carries. Do not duplicate the testing/CI workflow into it (the template already references `@package.json` and the CI file).
+The file is done when no label, `[Fill in: …]` or `<package-name>` is left. It documents **only project-specific architecture** — singleton invariants, mutable module-level configs, exception types, code-style choices that differ from defaults, and the build rules the template already carries. Do not duplicate the testing/CI workflow into it (`package.json` and the CI file already hold it).
 
 ## Phase 8 — Hand off all manual steps
 
@@ -435,10 +451,24 @@ Claude is done writing files. Everything below is for the user to run themselves
 ### 8a. Install runtime + dev deps
 
 ```bash
-npm install
+pnpm install
 ```
 
-This generates `package-lock.json` from `dependencies` (and `devDependencies` if tsdown was chosen). If tsdown was chosen, `.npmrc include=optional` is already in place so the lockfile includes all cross-platform native bindings. With TypeScript, run it on Node 22.18 or newer: `devEngines` makes npm refuse an older Node.
+This generates `pnpm-lock.yaml` from `dependencies` (and `devDependencies` if tsdown was chosen). With TypeScript, run it on Node 22.18 or newer: `devEngines` makes pnpm refuse an older Node.
+
+Tell the user what pnpm may ask for, and that every answer lands in `pnpm-workspace.yaml`, which is committed with the lockfile:
+
+- **`ERR_PNPM_IGNORED_BUILDS`** — a dependency has an install script, and pnpm stops until the user allows or denies it with `pnpm approve-builds`. CI stops the same way until that decision is committed.
+- **A release younger than a day** — when no older version fits the range, pnpm installs it and lists it under `minimumReleaseAgeExclude`.
+- **`tsdown skills` awaiting approval** (tsdown only) — tsdown offers agent skills. The install succeeds either way; `pnpm approve` settles it.
+
+**The project already has a `package-lock.json`:** before the hand-off, remove what only npm needed yourself: a `relock` script, and `include=optional` in `.npmrc` (the whole file when nothing else is in it). Leave `package-lock.json` in place, because the user runs these instead, so the locked versions carry over (a release younger than a day gives way to the one before it):
+
+```bash
+pnpm import                # writes pnpm-lock.yaml from package-lock.json
+rm -rf node_modules package-lock.json
+pnpm install
+```
 
 ### 8b. Initial commit
 
@@ -454,8 +484,7 @@ git commit -m "Initial commit"
 
 ```bash
 git init -b main
-git add -A
-git restore --staged .gitlab-ci.yml
+git add -A -- . ':!.gitlab-ci.yml'
 git commit -m "Initial commit"
 ```
 
@@ -464,10 +493,12 @@ git commit -m "Initial commit"
 `package.json` is at `0.0.0`. Bump to the chosen first release:
 
 ```bash
-npm version minor          # 0.0.0 → 0.1.0, creates commit + v0.1.0 tag
+pnpm version minor         # 0.0.0 → 0.1.0, creates commit + v0.1.0 tag
 # or:
-npm version major          # 0.0.0 → 1.0.0, creates commit + v1.0.0 tag
+pnpm version major         # 0.0.0 → 1.0.0, creates commit + v1.0.0 tag
 ```
+
+**For GitLab** add `--no-git-checks` to this command and to `pnpm publish` in step 8f: pnpm refuses both while a file is uncommitted, and `.gitlab-ci.yml` stays uncommitted on purpose until step 8i. Later releases go without the flag.
 
 This commit and tag exist locally. Pushing them now is safe — for GitHub the binding doesn't exist yet so the publish job will fail (handled below); for GitLab `.gitlab-ci.yml` is not in the repo yet so no pipeline runs.
 
@@ -492,15 +523,17 @@ For **GitLab**, no CI runs because no `.gitlab-ci.yml` is in any pushed commit y
 Trusted Publisher cannot be configured before the package exists on npm:
 
 ```bash
-npm login           # 2FA via browser
-npm publish         # publishes the version in package.json
+pnpm login          # 2FA via browser
+pnpm publish        # publishes the version in package.json; GitLab: add --no-git-checks (step 8c)
 ```
 
-For tsdown projects, `prepublishOnly` runs `npm run build && npm test` automatically before publish, with `npm run typecheck` first for TypeScript. If anything fails, fix it locally and retry.
+For tsdown projects, `prepublishOnly` runs the build and the tests automatically before publish, with the type check first for TypeScript. If anything fails, fix it locally and retry.
 
 ### 8g. Configure npm Trusted Publisher
 
 Visit `https://www.npmjs.com/package/<name>` → Settings → Publishing access → Add Trusted Publisher.
+
+On both platforms, allow `npm publish` under **Allowed actions**. A new binding allows only `npm stage publish`, so without it the `pnpm publish` in CI is refused.
 
 **For GitHub Actions:**
 - Publisher: `GitHub Actions`
@@ -538,7 +571,7 @@ The `test` stage runs on this commit (no tag → no publish stage).
 ### 8j. Subsequent releases (both platforms)
 
 ```bash
-npm version patch          # creates commit + tag for next version
+pnpm version patch         # creates commit + tag for next version
 git push --follow-tags     # CI publishes via OIDC
 ```
 
@@ -551,19 +584,19 @@ For **GitLab**, the tag push triggers the pipeline; `publish-npm` runs because t
 When asked for review or to debug a release problem, check these first:
 
 - **Tests directory tracked?** Is `tests/` in `git ls-files`? If not, look for an over-broad `.gitignore` rule like `/test*`.
-- **Version mismatch?** Is the package version on npm matching `package.json`? If a tag was pushed but never published, the CI publish job likely failed before `npm publish` (check the version-match step) — fix `package.json`, retag, re-push.
-- **Trusted Publisher binding identical to repo path?** After deleting/recreating a repo, the path stays the same so the binding still works, but verify on the npm page.
-- **GitLab: `.gitlab-ci.yml` committed before first manual `npm publish`?** If yes, the first-release tag triggered a pipeline that failed because Trusted Publisher wasn't bound yet — recover by configuring Trusted Publisher and bumping to the next patch.
+- **Version mismatch?** Is the package version on npm matching `package.json`? If a tag was pushed but never published, the CI publish job likely failed before `pnpm publish` (check the version-match step) — fix `package.json`, retag, re-push.
+- **Trusted Publisher binding identical to repo path?** After deleting/recreating a repo, the path stays the same so the binding still works, but verify on the npm page. After a rename, a transfer or a fork, update both the binding and `repository.url` in `package.json`.
+- **GitLab: `.gitlab-ci.yml` committed before first manual `pnpm publish`?** If yes, the first-release tag triggered a pipeline that failed because Trusted Publisher wasn't bound yet — recover by configuring Trusted Publisher and bumping to the next patch.
 - **GitHub: `publish-npm` job shows "Skipped" on the tag run?** That means the run was actually a branch push, not a tag push (check `github.ref` in the run logs). The user probably pushed without `--follow-tags`. Push the tag explicitly: `git push origin vX.Y.Z`.
 - **GitHub: re-running a "Skipped" job stays skipped.** Re-runs preserve the original `github.ref`. To get a tag-push event, delete and re-push the tag: `git push origin :refs/tags/vX.Y.Z` then `git push origin vX.Y.Z`.
 - **GitHub: release created but notes empty?** The `github-release` job needs `fetch-depth: 0` so git-cliff sees the full history and tags — a shallow checkout leaves no commits in range. Also confirm `--skip-commit` uses the full `${{ github.sha }}` (a truncated hash won't drop the version-bump commit, and an over-aggressive range could hide everything).
 - **GitHub: release step fails with 403?** The `github-release` job needs `permissions: contents: write`; the file's top-level `contents: read` must be overridden inside that job.
 - **GitHub: Dependabot completely silent?** Usually one of three things: the config never reached the default branch (a `dependabot.yml` sitting on a feature branch is invisible), `Dependabot alerts` were never switched on in Settings → Code security, or every candidate update is still inside its cooldown window. `Insights → Dependency graph → Dependabot` shows the last run — a single YAML typo makes Dependabot reject the whole file, and that log is the only place it says so.
-- **Old Node base image?** Trusted Publishing requires npm ≥ 11.5.1 and Node ≥ 22.14.0, and Node 22 bundles npm 10. The defaults (`node:24-alpine` for GitLab, `node-version: "24"` for GitHub) are safe; older bases need an explicit npm bump that's safe to run.
-- **tsdown: `dist/` empty in published tarball?** The `prepublishOnly` script (Variants B and C) builds `dist/` before publish, both locally and inside CI's `npm publish` step. If it's missing, `npm pack` to inspect the tarball — if `dist/` isn't in there, `prepublishOnly` failed silently; check the publish job log for the build step's output.
+- **Setup or publish fails on the pnpm version?** `packageManager` must name pnpm 11 or newer: `pnpm/setup` installs nothing older, and older releases leave publishing to the npm CLI.
+- **CI install fails with `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION` or `ERR_PNPM_IGNORED_BUILDS`?** The lockfile went in without the matching `pnpm-workspace.yaml` entries (step 8a). Run `pnpm install` locally, decide what it asks, and commit both files.
+- **tsdown: `dist/` empty in published tarball?** The `prepublishOnly` script (Variants B and C) builds `dist/` before publish, both locally and inside CI's `pnpm publish` step. If it's missing, `pnpm pack` to inspect the tarball — if `dist/` isn't in there, `prepublishOnly` failed silently; check the publish job log for the build step's output.
 - **tsdown: ESM and CJS outputs disagree?** A test that loads both `dist/index.mjs` and `dist/index.cjs` with the same seeded inputs catches transform drift between the two formats. Recommended whenever the source uses randomness, time, or `import.meta`.
-- **TypeScript: `npm test` runs no `.ts` tests, or fails on the `.ts` extension?** Node is older than 22.18, the first release that strips types by default. Switch to the Node version in `devEngines`.
+- **TypeScript: `pnpm test` runs no `.ts` tests, or fails on the `.ts` extension?** Node is older than 22.18, the first release that strips types by default. Switch to the Node version in `devEngines`.
 - **TypeScript: `tsc` rejects an `enum`, a `namespace` or a parameter property (TS1294)?** `erasableSyntaxOnly` allows only syntax Node can strip. Use a union type or an `as const` object, a plain module, and explicit fields.
 - **TypeScript: `tsc` reports an `--isolatedDeclarations` error (TS9xxx)?** An export lacks an explicit type. Annotate its return or value type.
 - **TypeScript: `build.test.ts` fails on a missing `.d.mts` or `.d.cts`?** Check `dts: true` in `tsdown.config.ts` and the `types` entries in `exports`.
-- **CI fails with `Missing: @emnapi/* from lock file`?** The lockfile was generated without cross-platform optional bindings. Run `npm run relock` locally and commit the regenerated lockfile. `.npmrc include=optional` prevents recurrence on routine `npm install` calls; dep upgrades that pull a new Rolldown version may occasionally need a fresh relock.

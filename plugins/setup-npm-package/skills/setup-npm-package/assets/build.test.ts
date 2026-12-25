@@ -10,7 +10,7 @@ type PackageModule = Record<string, unknown>;
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const dist = (file: string): string => path.join(root, "dist", file);
 const isBuilt = existsSync(dist("index.mjs")) && existsSync(dist("index.cjs"));
-const skip = isBuilt ? false : "build output missing, run `npm run build` first";
+const skip = isBuilt ? false : "build output missing, run `pnpm run build` first";
 
 async function loadFormats(): Promise<{esm: PackageModule; cjs: PackageModule}> {
     const esm: PackageModule = await import(pathToFileURL(dist("index.mjs")).href);

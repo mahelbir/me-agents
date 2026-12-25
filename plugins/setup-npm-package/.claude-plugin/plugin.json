@@ -1,6 +1,6 @@
 {
   "name": "setup-npm-package",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "Sets up an npm package that publishes from CI without a stored token.",
   "author": {
     "name": "Mahmuthan Elbir",
@@ -9,5 +9,5 @@
   "repository": "https://github.com/mahelbir/me-agents",
   "displayName": "Setup npm Package",
   "homepage": "https://github.com/mahelbir/me-agents/tree/main/plugins/setup-npm-package",
-  "keywords": ["skill", "npm", "package", "ci", "oidc"]
+  "keywords": ["skill", "npm", "pnpm", "package", "ci", "oidc"]
 }

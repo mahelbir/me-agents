@@ -17,13 +17,13 @@ jobs:
         node-version: ["22", "24", "26"]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: ${{ matrix.node-version }}
-      - run: npm ci
-      - run: npm run typecheck --if-present
-      - run: npm run build --if-present
-      - run: npm test
+          runtime: node@${{ matrix.node-version }}
+          require-lockfile: true
+      - run: pnpm run --if-present typecheck
+      - run: pnpm run --if-present build
+      - run: pnpm test
 
   publish-npm:
     needs: test
@@ -34,11 +34,10 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: "24"
-          registry-url: "https://registry.npmjs.org"
-          package-manager-cache: false
+          runtime: node@24
+          require-lockfile: true
       - name: Verify tag matches package.json version
         run: |
           PKG_VERSION=$(node -p "require('./package.json').version")
@@ -47,8 +46,7 @@ jobs:
             echo "Version mismatch: package.json=$PKG_VERSION tag=$GITHUB_REF_NAME"
             exit 1
           fi
-      - run: npm ci
-      - run: npm publish
+      - run: pnpm publish
 
   github-release:
     needs: publish-npm
