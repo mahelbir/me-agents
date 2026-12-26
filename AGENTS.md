@@ -49,8 +49,10 @@ Public repository of an AI agent setup, published as a plugin marketplace.
 ## Committing and Releasing
 
 - A commit that changes any file of a plugin bumps the plugin's `version` in that same commit, by semver: a fix the
-  patch, a feature the minor, a breaking change the major. Installs elsewhere, and Codex on this machine, update only
-  when it changes. The bump goes into all of the plugin's manifests at once; the marketplace entry carries no `version`.
+  patch, a feature the minor, a breaking change the major. An unpushed bump covers the commits after it: keep the
+  version until the push, unless a commit calls for a larger step than the one already made. Installs elsewhere, and
+  Codex on this machine, update only when it changes. The bump goes into all of the plugin's manifests at once; the
+  marketplace entry carries no `version`.
 - A skill edit reaches the user's apps only after a push and an update in CC Switch, which installs from the pushed
   state. An installed plugin's hook or mod is read from this folder in Claude Code and goes live after
   `/reload-plugins`.
