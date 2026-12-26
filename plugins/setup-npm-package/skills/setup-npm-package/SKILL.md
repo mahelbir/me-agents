@@ -1,6 +1,6 @@
 ---
 name: setup-npm-package
-description: Bootstrap an npm package with pnpm and OIDC Trusted Publishing. Supports GitHub Actions or GitLab CI, optionally with a tsdown-based dual ESM+CJS build to dist/ from JavaScript or TypeScript source. On GitHub, tags also publish a GitHub Release with a git-cliff changelog, and Dependabot can be wired up for grouped weekly dependency updates. Triggered explicitly with /setup-npm-package.
+description: Bootstrap an npm package with pnpm and OIDC Trusted Publishing. Supports GitHub Actions or GitLab CI, optionally with a tsdown-based dual ESM+CJS build to dist/ from JavaScript or TypeScript source. On GitHub, tags also publish a GitHub Release with a git-cliff changelog, and Dependabot can be wired up for grouped weekly dependency updates. Also moves an existing package from npm to pnpm. Triggered explicitly with /setup-npm-package.
 allowed-tools: Skill
 disable-model-invocation: true
 ---
@@ -18,9 +18,11 @@ Most file content lives in `assets/`. Phases below tell you which template to co
 
 > **Migration scenario (not part of the default flow):** If — and only if — the user explicitly asks to migrate an existing Babel-based dual-build package over to tsdown (the migration that produced this skill's current shape), open `references/migrate-babel-to-tsdown.md` and follow that recipe instead of the bootstrap phases below. Do not auto-load that file for fresh-package bootstraps.
 
+> **Moving from npm to pnpm:** when the user asks to move a package to pnpm, follow `references/migrate-npm-to-pnpm.md` instead of the phases below. When Phase 0 of another run finds a `package-lock.json`, go through the phases and then follow that file in place of step 8a, and of 8b when the project is already a git repository.
+
 ## Scope: what this skill does and does not do
 
-This skill **writes files only**. All git operations (`git init`, `git commit`, `git push`), `pnpm install`, `pnpm version`, and `pnpm publish` are intentionally left to the user. Claude must hand them as instructions, never execute them. The user wants explicit control over every commit, tag, and publish that hits their repos and the registry — confirm with them before running anything that mutates git or npm state.
+This skill **writes files only**, with one exception: in a move from npm to pnpm, Claude also runs the install, commit, push and CI steps, as `references/migrate-npm-to-pnpm.md` describes. Everywhere else, all git operations (`git init`, `git commit`, `git push`), `pnpm install`, `pnpm version`, and `pnpm publish` are intentionally left to the user. Claude must hand them as instructions, never execute them. The user wants explicit control over every commit, tag, and publish that hits their repos and the registry — confirm with them before running anything that mutates git or npm state.
 
 ## Phase 0 — Read the room
 
@@ -462,13 +464,7 @@ Tell the user what pnpm may ask for, and that every answer lands in `pnpm-worksp
 - **A release younger than a day** — when no older version fits the range, pnpm installs it and lists it under `minimumReleaseAgeExclude`.
 - **`tsdown skills` awaiting approval** (tsdown only) — tsdown offers agent skills. The install succeeds either way; `pnpm approve` settles it.
 
-**The project already has a `package-lock.json`:** before the hand-off, remove what only npm needed yourself: a `relock` script, and `include=optional` in `.npmrc` (the whole file when nothing else is in it). Leave `package-lock.json` in place, because the user runs these instead, so the locked versions carry over (a release younger than a day gives way to the one before it):
-
-```bash
-pnpm import                # writes pnpm-lock.yaml from package-lock.json
-rm -rf node_modules package-lock.json
-pnpm install
-```
+**The project already has a `package-lock.json`:** run `references/migrate-npm-to-pnpm.md` yourself instead of handing over this step. It carries the locked versions over, which a plain `pnpm install` does not.
 
 ### 8b. Initial commit
 

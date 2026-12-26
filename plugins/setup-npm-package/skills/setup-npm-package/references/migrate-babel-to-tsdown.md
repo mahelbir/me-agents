@@ -111,8 +111,8 @@ old entry — keeping both is harmless but noisy.
 
 ### 7. Write the pnpm lockfile
 
-Follow step 8a in `../SKILL.md`, with its `package-lock.json` branch when the package comes from npm. The step is done
-when `pnpm install --frozen-lockfile` passes and `package-lock.json` is gone.
+When the package comes from npm, do step 3 of `migrate-npm-to-pnpm.md`, "Convert the lockfile"; otherwise run
+`pnpm install`. The step is done when `pnpm install --frozen-lockfile` passes and `package-lock.json` is gone.
 
 ### 8. Update tests, instruction files, and any other `lib/`-referencing files
 
@@ -124,8 +124,8 @@ grep -rn 'lib/esm\|lib/cjs\|/lib/' --include='*.js' --include='*.md' --include='
   | grep -v node_modules
 ```
 
-When the package came from npm, sweep the same files for `npm run`, `npm ci`, `npm test`, `npx` and `relock` too. The
-README's `npm i <package>` line stays: it speaks to consumers.
+When the package came from npm, also do step 2 of `migrate-npm-to-pnpm.md`, "Edit the files", which removes what only npm
+needed.
 
 Typical hits: `tests/build.test.js` (`ESM_PATH` / `CJS_PATH` constants → `dist/index.mjs` + `dist/index.cjs`),
 instruction files such as `AGENTS.md`, `CLAUDE.md` and their `.local` variants in any letter case (Babel / `.babelrc` /
