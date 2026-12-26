@@ -1,6 +1,6 @@
 // Token Weather Usage: one line above the prompt.
 //   Terminal, blocks split by a thin rule:
-//   5h ━━╍╍── 37% · 2h22 │ 7d ━━━╍── 60% · 2d23h │ ☁ 440k ▃▄▂▇▆ ▲ +8.4k │ cache 52 min │ ≈ $4.32 (+$0.84 · +2% 5h) │ 2 agents
+//   5h ━━╍╍── 37% · 2h22 │ 7d ━━━╍── 60% · 2d23h │ ☁ 440k ▃▄▂▇▆ ▲ +8.4k │ cache 52 min │ 68 t/s │ ≈ $4.32 (+$0.84 · +2% 5h) │ 2 agents
 //   Desktop app: the same blocks as tinted, outlined pills; the cost pill keeps the total (the last
 //   prompt in its card) and the agents pill stays, its card splitting the cost by model and effort.
 //
@@ -94,6 +94,11 @@ const TEXT = {
         `This message read only ${share} from the cache (${cause}): it wrote ${tokens} tokens again${surcharge ? `, ${surcharge} more than a message served by the cache` : ""}.`,
       compacted: "Compacted: the next message writes a new, smaller cache.",
     },
+    speed: (rate) => `${rate} t/s`,
+    speedTips: {
+      wait: (seconds) => `Last response: first token after ${seconds} s`,
+      average: (rate) => `Last prompt: ${rate} on average`,
+    },
     agents: (n) => (n === 1 ? "1 agent" : `${n} agents`),
     agentsRunning: (running, n) => `${running} running · ${n}`,
     // The cost pill's card in the app.
@@ -118,7 +123,7 @@ const TEXT = {
       batch: (n, wall, usd) => `Last batch: ${n} agents in ${wall}${usd ? ` · ${usd}` : ""}`,
       batchHow: (together, calls) => [together ? `${together.toFixed(1)}× in parallel` : "", calls ? `${calls} ${calls === 1 ? "tool call" : "tool calls"}` : ""].filter(Boolean).join(" · "),
     },
-    icons: { five_hour: "5-hour limit", seven_day: "7-day limit", spend_limit: "Spend limit", reset: "Resets in", cache: "Prompt cache", cost: "Session cost", lastPrompt: "Last prompt", agents: "Agents", day: "Daily budget", weekEnd: "End of the week at this pace", balance: "Balance" },
+    icons: { five_hour: "5-hour limit", seven_day: "7-day limit", spend_limit: "Spend limit", reset: "Resets in", cache: "Prompt cache", speed: "Output speed", cost: "Session cost", lastPrompt: "Last prompt", agents: "Agents", day: "Daily budget", weekEnd: "End of the week at this pace", balance: "Balance" },
     go: {
       quote: (g) => `“${g}”`,
       message: (list) => `You have my approval for all the GOs: ${list.join(", ")}`,
@@ -192,6 +197,11 @@ const TEXT = {
         `Ce message n'a lu que ${share} depuis le cache (${cause}) : il a réécrit ${tokens} tokens${surcharge ? `, ${surcharge} de plus qu'un message servi par le cache` : ""}.`,
       compacted: "Compacté : le prochain message écrira un cache neuf, plus petit.",
     },
+    speed: (rate) => `${rate} t/s`,
+    speedTips: {
+      wait: (seconds) => `Dernière réponse : premier token après ${seconds.replace(".", ",")} s`,
+      average: (rate) => `Dernier message : ${rate} en moyenne`,
+    },
     agents: (n) => (n === 1 ? "1 agent" : `${n} agents`),
     agentsRunning: (running, n) => `${running} en cours · ${n}`,
     costTips: {
@@ -214,7 +224,7 @@ const TEXT = {
       batch: (n, wall, usd) => `Dernier lot : ${n} agents en ${wall}${usd ? ` · ${usd}` : ""}`,
       batchHow: (together, calls) => [together ? `${together.toFixed(1).replace(".", ",")}× en parallèle` : "", calls ? `${calls} ${calls === 1 ? "appel d'outil" : "appels d'outils"}` : ""].filter(Boolean).join(" · "),
     },
-    icons: { five_hour: "Limite 5 h", seven_day: "Limite 7 jours", spend_limit: "Plafond de dépense", reset: "Remise à zéro dans", cache: "Cache de prompt", cost: "Coût du fil", lastPrompt: "Dernier prompt", agents: "Agents", day: "Budget par jour", weekEnd: "Fin de semaine à ce rythme", balance: "Solde" },
+    icons: { five_hour: "Limite 5 h", seven_day: "Limite 7 jours", spend_limit: "Plafond de dépense", reset: "Remise à zéro dans", cache: "Cache de prompt", speed: "Vitesse de sortie", cost: "Coût du fil", lastPrompt: "Dernier prompt", agents: "Agents", day: "Budget par jour", weekEnd: "Fin de semaine à ce rythme", balance: "Solde" },
     go: {
       quote: (g) => `« ${g} »`,
       message: (list) => `Tu as mon autorisation pour tous les GO : ${list.join(", ")}`,
@@ -290,6 +300,11 @@ const TEXT = {
     },
     agents: (n) => `${n} ${plural(n, "агент", "агента", "агентов")}`,
     agentsRunning: (running, n) => `${running} в работе · ${n}`,
+    speed: (rate) => `${rate} т/с`,
+    speedTips: {
+      wait: (seconds) => `Последний ответ: первый токен через ${seconds.replace(".", ",")} с`,
+      average: (rate) => `Последний промпт: в среднем ${rate}`,
+    },
     costTips: {
       total: (usd) => `Стоимость треда ${usd}`,
       plan: "По ценам API: подписка не тарифицируется по токенам, это идёт в зачёт её лимитов.",
@@ -311,7 +326,7 @@ const TEXT = {
       batchHow: (together, calls) =>
         [together ? `${together.toFixed(1).replace(".", ",")}× параллельно` : "", calls ? `${calls} ${plural(calls, "вызов", "вызова", "вызовов")} ${plural(calls, "инструмента", "инструментов", "инструментов")}` : ""].filter(Boolean).join(" · "),
     },
-    icons: { five_hour: "Лимит на 5 часов", seven_day: "Лимит на 7 дней", spend_limit: "Лимит расходов", reset: "Сброс через", cache: "Кэш промпта", cost: "Стоимость сессии", lastPrompt: "Последний промпт", agents: "Агенты", day: "Бюджет на день", weekEnd: "Конец недели при этом темпе", balance: "Баланс" },
+    icons: { five_hour: "Лимит на 5 часов", seven_day: "Лимит на 7 дней", spend_limit: "Лимит расходов", reset: "Сброс через", cache: "Кэш промпта", speed: "Скорость вывода", cost: "Стоимость сессии", lastPrompt: "Последний промпт", agents: "Агенты", day: "Бюджет на день", weekEnd: "Конец недели при этом темпе", balance: "Баланс" },
     go: {
       quote: (g) => `«${g}»`,
       message: (list) => `Даю согласие на все GO: ${list.join(", ")}`,
@@ -599,6 +614,58 @@ const IDLE = 60_000;
 // One stuck inside a call (a stalled try) counts as ended after ten minutes without a trace.
 const STALLED = 10 * MINUTE;
 
+// ---------- Output speed ----------
+
+const SPEED_MIN_TOKENS = 100;
+const SPEED_MIN_TIME = 1_000;
+const SPEED_MAX_GAP = 30_000;
+const SPEED_MAX_RATE = 3_000;
+let speed = null;
+
+async function* timeStream($, stream) {
+  const timing = { firstAt: null, lastAt: null, gapMax: 0 };
+  for await (const chunk of stream) {
+    const chunkAt = await $.clock.now();
+    timing.firstAt ??= chunkAt;
+    timing.gapMax = Math.max(timing.gapMax, chunkAt - (timing.lastAt ?? chunkAt));
+    timing.lastAt = chunkAt;
+    yield chunk;
+  }
+  return { response: await stream.result, timing };
+}
+
+function speedRate({ tokens, time }) {
+  return (tokens / time) * 1000;
+}
+
+function recordSpeed(turnId, requestAt, { firstAt, lastAt, gapMax }, { stopReason, usage, serverToolUses }) {
+  const { model } = usage;
+  if (speed?.model !== model) speed = null;
+  if (firstAt === null || !stopReason) return;
+  const tokens = usage.output_tokens ?? 0;
+  const serverToolTime = (serverToolUses ?? []).reduce((total, use) => total + Math.max(0, (use.endedAt ?? use.startedAt) - use.startedAt), 0);
+  const time = lastAt - firstAt - serverToolTime;
+  if (tokens < SPEED_MIN_TOKENS || time < SPEED_MIN_TIME) return;
+  if (gapMax - serverToolTime > SPEED_MAX_GAP || speedRate({ tokens, time }) > SPEED_MAX_RATE) return;
+  const prompt = speed?.prompt.turnId === turnId ? speed.prompt : { tokens: 0, time: 0 };
+  speed = { model, tokens, time, wait: firstAt - requestAt, prompt: { turnId, tokens: prompt.tokens + tokens, time: prompt.time + time } };
+}
+
+function speedText(measured) {
+  return T.speed(Math.round(speedRate(measured)));
+}
+
+function speedTip() {
+  return [T.speedTips.wait(decimal(speed.wait / 1000)), T.speedTips.average(speedText(speed.prompt))].join("\n");
+}
+
+function speedBlock({ Text, Svg }, mode) {
+  const parts = [];
+  if (mode === "svg") parts.push(icon(Svg, "i", "bolt", ICON_COLORS.speed, T.icons.speed));
+  parts.push(Text({ key: "v", bold: true, children: speedText(speed) }));
+  return { key: "speed", tint: TINTS.speed, parts, tip: speedTip() };
+}
+
 // ---------- Layout ----------
 
 const SEP = "│";
@@ -624,6 +691,7 @@ const TINTS = {
   calm: ["rgba(27,161,196,0.11)", "rgba(27,161,196,0.30)"],
   fast: ["rgba(217,150,43,0.14)", "rgba(217,150,43,0.36)"],
   alert: ["rgba(214,69,69,0.12)", "rgba(214,69,69,0.36)"],
+  speed: ["rgba(125,154,43,0.13)", "rgba(125,154,43,0.34)"],
   cost: ["rgba(184,140,40,0.13)", "rgba(184,140,40,0.34)"],
   agents: ["rgba(196,80,127,0.11)", "rgba(196,80,127,0.32)"],
 };
@@ -642,8 +710,10 @@ const ICONS = {
   calendar: (c) =>
     `<rect x="3" y="4.5" width="18" height="17" rx="3" fill="none" stroke="${c}" stroke-width="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round"/><text x="12" y="19.2" font-size="8.5" font-weight="700" font-family="-apple-system,Helvetica,Arial,sans-serif" text-anchor="middle" fill="${c}">7</text>`,
   // A clock turning back: the time left before the window starts over.
-  clock: (c) =>
+  clockBack: (c) =>
     `<path d="M4.2 13A8 8 0 1 0 6.6 6.2" fill="none" stroke="${c}" stroke-width="2.1" stroke-linecap="round"/><path d="M3.4 3.6v4.2h4.2" fill="none" stroke="${c}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8v4.6l3 1.8" fill="none" stroke="${c}" stroke-width="2.1" stroke-linecap="round"/>`,
+  clockFace: (c) =>
+    `<circle cx="12" cy="12" r="9" fill="${c}" fill-opacity="0.16" stroke="${c}" stroke-width="2"/><path d="M12 7v5.2l3.4 2" fill="none" stroke="${c}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
   bolt: (c) => `<path d="M13.2 2 4 13.6h7.2L10.4 22l9.2-11.6h-7.2z" fill="${c}" fill-opacity="0.18" stroke="${c}" stroke-width="2" stroke-linejoin="round"/>`,
   coin: (c) =>
     `<circle cx="12" cy="12" r="9.5" fill="${c}" fill-opacity="0.16" stroke="${c}" stroke-width="2"/><path d="M15 8.8c-.5-1-1.6-1.6-3-1.6-1.7 0-3 .9-3 2.2s1.3 1.8 3 2.1 3 .9 3 2.2-1.3 2.3-3 2.3c-1.4 0-2.5-.6-3.1-1.6M12 5.6v1.6M12 16.8v1.6" fill="none" stroke="${c}" stroke-width="1.9" stroke-linecap="round"/>`,
@@ -655,7 +725,7 @@ const ICONS = {
     `<rect x="4" y="7.5" width="16" height="12.5" rx="3.5" fill="${c}" fill-opacity="0.14" stroke="${c}" stroke-width="2"/><path d="M12 7.5V4M2 12.5v3M22 12.5v3" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="3.2" r="1.3" fill="${c}"/><circle cx="9" cy="13" r="1.5" fill="${c}"/><circle cx="15" cy="13" r="1.5" fill="${c}"/><path d="M9.5 16.8h5" fill="none" stroke="${c}" stroke-width="1.8" stroke-linecap="round"/>`,
 };
 // Icon color per block: deeper than the pill's tint, readable on light and dark backgrounds.
-const ICON_COLORS = { five_hour: "#3a9a62", seven_day: "#8a5fd0", spend_limit: "#b8892a", calm: "#1b9cbe", fast: "#d9962b", alert: "#d64545", cost: "#b8892a", agents: "#c4507f" };
+const ICON_COLORS = { five_hour: "#3a9a62", seven_day: "#8a5fd0", spend_limit: "#b8892a", calm: "#1b9cbe", fast: "#d9962b", alert: "#d64545", speed: "#7d9a2b", cost: "#b8892a", agents: "#c4507f" };
 const LIMIT_ICONS = { five_hour: "gauge", seven_day: "calendar", spend_limit: "coin" };
 // Columns the terminal may cover at the end of the band.
 const RESERVED_COLUMNS = 2;
@@ -747,8 +817,9 @@ export function register(on, options) {
       return result;
     }
     const at = await $.clock.now();
-    const result = yield* next(e);
+    const { response: result, timing } = yield* timeStream($, next(e));
     if (result?.usage) {
+      recordSpeed(e.turnId, at, timing, result);
       recordRequest(at, result.usage, e.model);
       mainNow = await sessionModel($);
       if (cache && mainNow) cache.main = mainNow;
@@ -904,6 +975,7 @@ async function restoreTurns($) {
     compacted = saved.compacted === true;
     if (saved.seenTtl === "5m" || saved.seenTtl === "1h") seenTtl = saved.seenTtl;
     if (Number.isFinite(saved.saved) && saved.saved >= 0) savedUsd = saved.saved;
+    if (saved.speed?.time > 0 && saved.speed.prompt?.time > 0) speed = saved.speed;
     if (Number.isFinite(saved.lastPrompt)) lastPrompt = saved.lastPrompt;
     if (Number.isFinite(saved.lastPrompt5h)) lastPrompt5h = saved.lastPrompt5h;
     if (saved.team && typeof saved.team === "object") team = saved.team;
@@ -939,6 +1011,7 @@ function resetConversation() {
   compacted = false;
   seenTtl = null;
   savedUsd = 0;
+  speed = null;
   team = {};
   activity = {};
   waiting = {};
@@ -952,7 +1025,7 @@ function resetConversation() {
 async function saveTurns($) {
   try {
     turnsKey ??= TURNS_PREFIX + (await $.session.id());
-    await $.store.set(turnsKey, { at: await $.clock.now(), readings, cache, compacted, seenTtl, saved: savedUsd, lastPrompt, lastPrompt5h, team });
+    await $.store.set(turnsKey, { at: await $.clock.now(), readings, cache, compacted, seenTtl, saved: savedUsd, speed, lastPrompt, lastPrompt5h, team });
   } catch {
     // Not saved this turn: the bars come back on the next one.
   }
@@ -1717,7 +1790,7 @@ function ttlMs() {
 
 // What the cache block shows: { tone, value, detail, urgent, stake, advice, tip }; null when
 // caching is off. detail follows the value (in yellow when urgent), stake comes after it, dim;
-// advice is for the terminal only (the app puts it in tip, the bolt's tooltip).
+// advice is for the terminal only (the app puts it in tip, the cache pill's hover card).
 function cacheState(now) {
   if (cacheEnv.off) return null;
   if (cacheEnv.isOfficialProvider === false && !configuredTtl()) return null;
@@ -2140,7 +2213,7 @@ function gaugeBlock({ Box, Text, Svg }, mode, g, solo = false) {
   if (end && mode === "svg") {
     parts.push(divider(Text, "s"), icon(Svg, "i", "flag", color, T.icons.weekEnd, SMALL_ICON), Text({ key: "e", dimColor: true, children: end }));
   } else if (g.when && mode === "svg" && !g.out) {
-    parts.push(divider(Text, "s"), icon(Svg, "i", "clock", color, T.icons.reset, SMALL_ICON), Text({ key: "d", dimColor: true, children: g.when }));
+    parts.push(divider(Text, "s"), icon(Svg, "i", "clockBack", color, T.icons.reset, SMALL_ICON), Text({ key: "d", dimColor: true, children: g.when }));
   }
   else if (g.when && mode === "text") parts.push(Text({ key: "d", dimColor: true, children: end ? `· ${g.when} ${end}` : `· ${g.when}` }));
   // The 7-day limit running out before the reset: amber, red within a day.
@@ -2204,9 +2277,9 @@ function cacheBlock({ Text, Svg }, mode, state) {
   const parts = [];
   if (mode === "svg") {
     const color = ICON_COLORS[state.tone] ?? ICON_COLORS.calm;
-    parts.push(icon(Svg, "i", "bolt", color, T.icons.cache));
+    parts.push(icon(Svg, "i", "clockFace", color, T.icons.cache));
   }
-  // In the app the bolt says "cache"; the terminal keeps the word.
+  // In the app the clock face says "cache"; the terminal keeps the word.
   if (mode !== "svg") parts.push(Text({ key: "l", children: T.cache }));
   // A miss in yellow, an expired cache in red; while the time runs short, the time carries the color.
   const valueColor =
@@ -2312,6 +2385,7 @@ function drawLine(elements, surface, columns, now) {
     blocks.push({ key: "context", tint: TINTS.context, parts, tip: title });
   }
   if (cacheNow) blocks.push(cacheBlock(elements, mode, cacheNow));
+  if (speed && mode !== "none") blocks.push(speedBlock(elements, mode));
   // The cost goes first when the terminal is short of room.
   const hasCost = cost !== null && cost >= 0.005;
   const promptShare = lastPromptText();
@@ -2399,6 +2473,10 @@ function textWidth(gauges, cacheNow, balance) {
   }
   if (cacheNow) {
     width += cacheText(cacheNow).length;
+    blocks++;
+  }
+  if (speed) {
+    width += speedText(speed).length;
     blocks++;
   }
   const promptShare = lastPromptText();

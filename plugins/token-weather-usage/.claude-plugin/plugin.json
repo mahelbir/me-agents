@@ -1,7 +1,7 @@
 {
   "name": "token-weather-usage",
-  "version": "5.0.0",
-  "description": "Shows your usage limits, context size, prompt cache and session cost in one line above the prompt.",
+  "version": "5.1.0",
+  "description": "Shows your usage limits, context size, prompt cache, output speed and session cost in one line above the prompt.",
   "author": {
     "name": "Mahmuthan Elbir",
     "url": "https://github.com/mahelbir"

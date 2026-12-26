@@ -11,7 +11,7 @@
     {
       "name": "token-weather-usage",
       "source": "./plugins/token-weather-usage",
-      "description": "Shows your usage limits, context size, prompt cache and session cost in one line above the prompt.",
+      "description": "Shows your usage limits, context size, prompt cache, output speed and session cost in one line above the prompt.",
       "category": "productivity"
     },
     {

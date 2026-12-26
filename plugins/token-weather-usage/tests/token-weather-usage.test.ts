@@ -96,7 +96,7 @@ for (const surface of ["terminal", "desktop"] as const) {
       expect(texts).not.toContain("3d00h");
       expect(texts.some((t) => /^⚠ \S/.test(t) && !t.startsWith("⚠ out"))).toBe(true);
     }
-    // No request yet: the cache block waits, no cost without a ledger. In the app the bolt stands for the word.
+    // No request yet: the cache block waits, no cost without a ledger. In the app the clock face stands for the word.
     if (surface === "terminal") expect(texts).toContain("cache");
     expect(texts).toContain("—");
     if (surface === "desktop") {
@@ -512,7 +512,7 @@ const en$ = (usd: number) => `$${usd.toFixed(2)}`;
 const fr$ = (usd: number) => `${usd.toFixed(2).replace(".", ",")} $`;
 
 // The cache pill's hover card in the app; null without one.
-async function boltTip(ui: any): Promise<string | null> {
+async function cacheTip(ui: any): Promise<string | null> {
   return cardOf(ui, "cache");
 }
 
@@ -556,7 +556,7 @@ test("cache: yellow under 10 minutes, then expired with /compact", async ($, on)
   expect(desktop.texts).toContain(`${en$(rewriteCost(107_000))} at stake`);
   const yellow: any = await desktop.ui.find({ type: "Text", text: "5 min" });
   expect(yellow?.props?.color).toBe("#a8690a");
-  expect(await boltTip(desktop.ui)).toBe(
+  expect(await cacheTip(desktop.ui)).toBe(
     `The cache expires at ${at(NOW + 3_600_000)}. Send your next message before then, or it writes 107k tokens again (≈ ${en$(rewriteCost(107_000))} instead of ≈ ${en$(readCost(107_000))}).`,
   );
   await (clock as any).advance(6 * 60_000);
@@ -582,7 +582,7 @@ test("cache: a miss after a model change names the cause", async ($, on) => {
   expect(texts).toContain(`· missed · model changed · +${en$(surcharge)}`);
   const desktop = await band($, "desktop");
   expect(desktop.texts).toContain(`missed · model changed · +${en$(surcharge)}`);
-  expect(await boltTip(desktop.ui)).toBe(
+  expect(await cacheTip(desktop.ui)).toBe(
     `This message read only 0% from the cache (model changed): it wrote 99.7k tokens again, ≈ ${en$(surcharge)} more than a message served by the cache.`,
   );
 });
@@ -659,7 +659,7 @@ test("cache: promptCacheTtl wins over the guess, and the card says where it come
   await step($, HIT);
   const { ui, texts } = await band($, "desktop");
   expect(texts).toContain("1h00");
-  expect((await boltTip(ui))?.split("\n")[0]).toBe(`Cache warm until ${at(NOW + 3_600_000)} (1-hour lifetime, set in settings).`);
+  expect((await cacheTip(ui))?.split("\n")[0]).toBe(`Cache warm until ${at(NOW + 3_600_000)} (1-hour lifetime, set in settings).`);
 });
 
 const ZAI_ENV = { ANTHROPIC_BASE_URL: "https://api.z.ai/api/anthropic", ANTHROPIC_AUTH_TOKEN: "zai-test-token" };
@@ -1267,6 +1267,148 @@ test("cost: the last prompt's share, next to the total in the terminal, in the c
   );
 });
 
+const SPEED_REPLY = { waitMs: 2_000, streamMs: 5_000, tokens: 340 };
+
+async function speedSession($: any, on: any, replies: Array<Record<string, any>>, env: Record<string, string> = {}) {
+  const clock = world(on, env);
+  withUsage(on, LIMITS);
+  on("agent.list", () => ({ value: [] }));
+  on("turn.complete", () => ({ text: "" }));
+  let call = 0;
+  on("turn.step", async function* (_$: any, e: any) {
+    const reply = replies[Math.min(call++, replies.length - 1)];
+    await clock.advance(reply.waitMs);
+    yield { kind: "text", index: 0, text: "Hello" };
+    await clock.advance(reply.streamMs);
+    yield { kind: "text", index: 0, text: " there" };
+    return { turnId: e.turnId, index: e.index, answer: "Hello there", toolUses: [], serverToolUses: reply.serverToolUses?.(clock.now()), stopReason: reply.isInterrupted ? null : "end_turn", usage: { ...HIT, model: e.model, output_tokens: reply.tokens } };
+  });
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+}
+
+async function speedStep($: any, input: Record<string, unknown> = {}) {
+  const stream = $.turn.step({ turnId: "prompt-1", index: 0, model: "claude-opus-5-5", messageCount: 2, ...input });
+  const texts: string[] = [];
+  let piece = await stream.next();
+  while (!piece.done) {
+    texts.push(piece.value.text);
+    piece = await stream.next();
+  }
+  return { texts, response: piece.value };
+}
+
+test("speed: the last response's tokens per second, the first token's wait in the card", async ($, on) => {
+  await speedSession($, on, [SPEED_REPLY]);
+  const { texts, response } = await speedStep($);
+  expect(texts).toEqual(["Hello", " there"]);
+  expect(response.answer).toBe("Hello there");
+  expect((await band($, "terminal")).texts).toContain("68 t/s");
+  const desktop = await band($, "desktop");
+  expect(desktop.texts).toContain("68 t/s");
+  expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 2 s\nLast prompt: 68 t/s on average");
+});
+
+const SPEED_SKIPPED_REPLIES = [
+  { name: "few tokens in one burst", waitMs: 1_000, streamMs: 4, tokens: 34 },
+  { name: "many tokens in under a second", waitMs: 1_000, streamMs: 600, tokens: 300 },
+  { name: "few tokens over a slow stream", waitMs: 1_000, streamMs: 5_000, tokens: 50 },
+  { name: "an interrupted response", waitMs: 1_000, streamMs: 5_000, tokens: 900, isInterrupted: true },
+  { name: "a stream frozen while the computer slept", waitMs: 1_000, streamMs: 600_000, tokens: 1_000 },
+  { name: "a buffered response delivered faster than any model writes", waitMs: 1_000, streamMs: 1_100, tokens: 20_000 },
+];
+
+for (const skippedReply of SPEED_SKIPPED_REPLIES) {
+  test(`speed: ${skippedReply.name}: no figure at first, then the last one stays`, async ($, on) => {
+    await speedSession($, on, [skippedReply, SPEED_REPLY, skippedReply]);
+    await speedStep($);
+    expect((await band($, "terminal")).texts.join(" ")).not.toContain("t/s");
+    await speedStep($);
+    await speedStep($);
+    const desktop = await band($, "desktop");
+    expect(desktop.texts).toContain("68 t/s");
+    expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 2 s\nLast prompt: 68 t/s on average");
+  });
+}
+
+test("speed: the average covers one prompt's responses by their time, a new prompt starts over", async ($, on) => {
+  await speedSession($, on, [SPEED_REPLY, { waitMs: 1_500, streamMs: 10_000, tokens: 1_000 }, { waitMs: 800, streamMs: 2_000, tokens: 100 }]);
+  await speedStep($);
+  await speedStep($, { index: 1 });
+  let desktop = await band($, "desktop");
+  expect(desktop.texts).toContain("100 t/s");
+  expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 1.5 s\nLast prompt: 89 t/s on average");
+  await speedStep($, { turnId: "prompt-2" });
+  desktop = await band($, "desktop");
+  expect(desktop.texts).toContain("50 t/s");
+  expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 0.8 s\nLast prompt: 50 t/s on average");
+});
+
+test("speed: a tool the API runs inside the response does not slow the figure", async ($, on) => {
+  const serverToolUses = (now: number) => [{ id: "s1", name: "advisor", input: {}, startedAt: now - 12_000, endedAt: now - 2_000 }];
+  await speedSession($, on, [{ waitMs: 2_000, streamMs: 15_000, tokens: 340, serverToolUses }]);
+  await speedStep($);
+  expect((await band($, "terminal")).texts).toContain("68 t/s");
+});
+
+test("speed: another model's short answer drops the figure of the model before", async ($, on) => {
+  await speedSession($, on, [SPEED_REPLY, { waitMs: 500, streamMs: 4, tokens: 20 }]);
+  await speedStep($);
+  await speedStep($, { model: "claude-haiku-5-5" });
+  expect((await band($, "terminal")).texts.join(" ")).not.toContain("t/s");
+});
+
+test("speed: a subagent's response leaves the figure alone", async ($, on) => {
+  await speedSession($, on, [SPEED_REPLY, { waitMs: 500, streamMs: 2_000, tokens: 400 }]);
+  await speedStep($);
+  await speedStep($, { agentId: "h1", model: "claude-haiku-5-5" });
+  expect((await band($, "terminal")).texts).toContain("68 t/s");
+});
+
+const SPEED_LANGUAGES = [
+  { lang: "fr_FR.UTF-8", pill: "68 t/s", card: "Dernière réponse : premier token après 1,5 s\nDernier message : 68 t/s en moyenne" },
+  { lang: "ru_RU.UTF-8", pill: "68 т/с", card: "Последний ответ: первый токен через 1,5 с\nПоследний промпт: в среднем 68 т/с" },
+];
+
+for (const { lang, pill, card } of SPEED_LANGUAGES) {
+  test(`speed: labels in ${lang}`, async ($, on) => {
+    await speedSession($, on, [{ ...SPEED_REPLY, waitMs: 1_500 }], { LANG: lang });
+    await speedStep($);
+    const desktop = await band($, "desktop");
+    expect(desktop.texts).toContain(pill);
+    expect(await cardOf(desktop.ui, "speed")).toBe(card);
+  });
+}
+
+test("speed: hidden when the terminal is short of room", async ($, on) => {
+  await speedSession($, on, [SPEED_REPLY]);
+  await speedStep($);
+  expect((await band($, "terminal", 60)).texts).not.toContain("68 t/s");
+});
+
+test("speed: back after a restart, gone after a clear", async ($, on) => {
+  on("session.end", (_$: any, e: any) => ({ sessionId: e.sessionId }));
+  await speedSession($, on, [SPEED_REPLY]);
+  await speedStep($);
+  await $.turn.complete({ answer: "ok" } as any);
+  await $.session.start({ source: "resume", cwd: "/tmp" } as any);
+  const desktop = await band($, "desktop");
+  expect(desktop.texts).toContain("68 t/s");
+  expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 2 s\nLast prompt: 68 t/s on average");
+  await ($ as any).session.end({ reason: "clear", sessionId: "session-1" } as any);
+  expect((await band($, "terminal")).texts).not.toContain("68 t/s");
+});
+
+test("desktop icons: the bolt is the speed's, the cache has a clock face", async ($, on) => {
+  await speedSession($, on, [SPEED_REPLY]);
+  await speedStep($);
+  const { ui } = await band($, "desktop");
+  const svgs = (await ui.findAll({ type: "Svg" })) as any[];
+  const source = (alt: string) => String(svgs.find((s) => s.props?.alt === alt)?.props?.source);
+  expect(source("Output speed")).toContain('d="M13.2 2 4 13.6h7.2');
+  expect(source("Prompt cache")).toContain('<circle cx="12" cy="12" r="9"');
+  expect(source("Prompt cache")).not.toBe(source("Resets in"));
+});
+
 const GATEWAY_CACHE_ENV = { ANTHROPIC_BASE_URL: "https://llm.example.com/v1" };
 const AGENT_WORK = { input_tokens: 2_000, cache_read_input_tokens: 70_000, cache_creation_input_tokens: 6_000, output_tokens: 20_000 };
 
@@ -1296,7 +1438,7 @@ test("cost: a gateway's address hides every dollar, the tokens stay", async ($, 
   const desktop = await band($, "desktop");
   expect(desktop.texts.some((t: string) => t.includes("$"))).toBe(false);
   expect(await desktop.ui.find({ type: "Box", key: "cost" })).toBeFalsy();
-  expect(String(await boltTip(desktop.ui))).not.toContain("$");
+  expect(String(await cacheTip(desktop.ui))).not.toContain("$");
   const card = String(await cardOf(desktop.ui, "agents"));
   expect(card).toContain("Haiku 5.5 · 1 agent");
   expect(card).not.toContain("$");
@@ -1388,7 +1530,7 @@ test("cache: a provider that reports no cache tokens shows the time alone, never
   const terminal = await band($, "terminal");
   expect(terminal.texts).toContain("1h00");
   expect(terminal.texts).not.toContain("0%");
-  expect(String(await boltTip((await band($, "desktop")).ui))).not.toContain("read from the cache");
+  expect(String(await cacheTip((await band($, "desktop")).ui))).not.toContain("read from the cache");
   await step($, half, "glm-4.6");
   expect((await band($, "terminal")).texts).toContain("49%");
 });
@@ -1569,11 +1711,11 @@ test("cache expired from 300k: what gets written again, and a new thread", async
   // The terminal has no tooltip: the advice stays on the line.
   expect(texts).toContain(`· 741k to rewrite ≈ ${en$(rewriteCost(741_000))} · new thread`);
   expect(texts.join(" ")).not.toContain("/compact");
-  // In the app the advice moves to the bolt's tooltip.
+  // In the app the advice moves to the cache pill's hover card.
   const desktop = await band($, "desktop");
   expect(desktop.texts).toContain(`741k to rewrite ≈ ${en$(rewriteCost(741_000))}`);
   expect(desktop.texts.join(" ")).not.toContain("new thread");
-  const tip = String(await boltTip(desktop.ui));
+  const tip = String(await cacheTip(desktop.ui));
   expect(tip).toContain(`The next message writes the whole context (741k) again at full price, ≈ ${en$(rewriteCost(741_000))}.`);
   expect(tip).toContain("A new thread avoids this rewrite; a compaction would read it all again.");
   expect(tip).not.toContain("/compact");
@@ -1658,7 +1800,7 @@ test("cache: after a model switch, the whole context at the new model's price", 
   const desktop = await band($, "desktop");
   const pill: any = await desktop.ui.find({ type: "Text", text: "model changed" });
   expect(pill?.props?.color).toBe("#a8690a");
-  const tip = String(await boltTip(desktop.ui));
+  const tip = String(await cacheTip(desktop.ui));
   expect(tip).toContain(`Model changed (Opus 5.5 → Fable 5.2): the cache does not follow. The next message writes the whole context (741k) again at Fable 5.2's price, ≈ ${fable}.`);
   expect(tip).toContain("Back on Opus 5.5 before ");
   // Once the cache lapsed the pill says expired, still at the new model's price.
@@ -1686,11 +1828,11 @@ test("cache: after a model switch, French: \"d'Opus\", \"de Fable\"", async ($, 
   await step($, { ...HIT, model: "claude-fable-5-2" }, "claude-fable-5-2");
   await (clock as any).advance(5 * 60_000);
   model = "claude-opus-5-5";
-  let tip = String(await boltTip((await band($, "desktop")).ui));
+  let tip = String(await cacheTip((await band($, "desktop")).ui));
   expect(tip).toContain("au prix d'Opus 5.5");
   expect(tip).toContain("En revenant à Fable 5.2 avant ");
   model = "claude-sonnet-5-5";
-  tip = String(await boltTip((await band($, "desktop")).ui));
+  tip = String(await cacheTip((await band($, "desktop")).ui));
   expect(tip).toContain("au prix de Sonnet 5.5");
 });
 
@@ -1749,7 +1891,7 @@ test("compaction: the context drops at once, no expired cache", async ($, on) =>
   expect(after.texts.join(" ")).not.toContain("new thread");
   expect(after.texts).not.toContain("expired");
   expect(after.texts).toContain("compacted");
-  expect(await boltTip((await band($, "desktop")).ui)).toBe("Compacted: the next message writes a new, smaller cache.");
+  expect(await cacheTip((await band($, "desktop")).ui)).toBe("Compacted: the next message writes a new, smaller cache.");
   // The next request writes a new cache: neither a miss nor expired.
   await step($, HIT);
   const next = await band($, "terminal");
@@ -1787,7 +1929,7 @@ for (const [model, family] of [
     engineStep(on, [{ ...BIG_HIT, model }]);
     await $.session.start({ source: "startup", cwd: "/tmp" } as any);
     await step($, { ...BIG_HIT, model }, model);
-    const tip = String(await boltTip((await band($, "desktop")).ui));
+    const tip = String(await cacheTip((await band($, "desktop")).ui));
     if (family) {
       expect(tip).toContain(`Reading the context: ≈ ${en$(readCost(289_000, family))} a message. If it expires: ≈ ${en$(rewriteCost(289_000, family))} to write it again.`);
     } else {
@@ -1811,7 +1953,7 @@ test("cache tooltip, warm, French: lifetime observed, costs, savings", async ($,
   // The pill itself is unchanged: the time left alone.
   expect(texts).toContain("1h00");
   expect(texts.join(" ")).not.toContain("$");
-  expect(await boltTip(ui)).toBe(
+  expect(await cacheTip(ui)).toBe(
     [
       `Cache chaud jusqu'à ${at(NOW + 6 * 60_000 + 3_600_000)} (durée 1 h constatée).`,
       // 287k read out of a 289.3k prompt.
@@ -1830,7 +1972,7 @@ test("cache tooltip, warm, English: lifetime assumed", async ($, on) => {
   await $.session.start({ source: "startup", cwd: "/tmp" } as any);
   await step($, BIG_HIT);
   await step($, BIG_HIT);
-  expect(await boltTip((await band($, "desktop")).ui)).toBe(
+  expect(await cacheTip((await band($, "desktop")).ui)).toBe(
     [
       `Cache warm until ${at(NOW + 3_600_000)} (1-hour lifetime, assumed).`,
       "Last message: 99% read from the cache (287k).",
@@ -1866,7 +2008,7 @@ test("cache expired at 150k: the price in the pill, /compact in the tooltip", as
   const desktop = await band($, "desktop");
   expect(desktop.texts).toContain(`150k to rewrite ≈ ${en$(rewriteCost(150_000))}`);
   expect(desktop.texts.join(" ")).not.toContain("/compact");
-  expect(await boltTip(desktop.ui)).toBe(
+  expect(await cacheTip(desktop.ui)).toBe(
     `The next message writes the whole context (150k) again at full price, ≈ ${en$(rewriteCost(150_000))}.\n/compact before going on: the context written again will be smaller.`,
   );
   // The terminal, without a tooltip, keeps the advice on the line.
@@ -1885,12 +2027,12 @@ test("cache: an unknown model shows tokens, never dollars", async ($, on) => {
   let desktop = await band($, "desktop");
   expect(desktop.texts).toContain("107k at stake");
   expect(desktop.texts.join(" ")).not.toContain("$");
-  expect(await boltTip(desktop.ui)).toBe(`The cache expires at ${at(NOW + 3_600_000)}. Send your next message before then, or it writes 107k tokens again.`);
+  expect(await cacheTip(desktop.ui)).toBe(`The cache expires at ${at(NOW + 3_600_000)}. Send your next message before then, or it writes 107k tokens again.`);
   await clock.advance(6 * 60_000);
   desktop = await band($, "desktop");
   expect(desktop.texts).toContain("107k to rewrite");
   expect(desktop.texts.join(" ")).not.toContain("$");
-  expect(String(await boltTip(desktop.ui))).not.toContain("$");
+  expect(String(await cacheTip(desktop.ui))).not.toContain("$");
   const { texts } = await band($, "terminal");
   expect(texts).toContain("· 107k to rewrite · /compact");
 });
@@ -1918,7 +2060,7 @@ test("cache savings: kept in the store, back on a resumed session", async ($, on
   expect(Math.abs(saved - 2 * savedBy(287_000))).toBeLessThan(1e-9);
   // Restarted: the figure comes back from the store, not from new requests.
   await $.session.start({ source: "resume", cwd: "/tmp" } as any);
-  expect(String(await boltTip((await band($, "desktop")).ui))).toContain(`This thread: ≈ ${en$(2 * savedBy(287_000))} saved by the cache.`);
+  expect(String(await cacheTip((await band($, "desktop")).ui))).toContain(`This thread: ≈ ${en$(2 * savedBy(287_000))} saved by the cache.`);
 });
 
 // ---------- Agents card: each running agent's latest tool call, the last batch ----------
