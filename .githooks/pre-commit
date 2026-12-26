@@ -1,3 +1,4 @@
 #!/bin/sh
+node kit/cc-switch/skill-temizligi.mjs
 node kit/cc-switch/skill-listesi.mjs && git add kit/cc-switch/skills.json
 exit 0
