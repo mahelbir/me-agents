@@ -1,6 +1,6 @@
 // Token Weather Usage: one line above the prompt.
 //   Terminal, blocks split by a thin rule:
-//   5h ━━╍╍── 37% · 2h22 │ 7d ━━━╍── 60% · 2d23h │ ☁ 440k ▃▄▂▇▆ ▲ +8.4k │ cache 52 min │ 68 t/s │ ≈ $4.32 (+$0.84 · +2% 5h) │ 2 agents
+//   5h ━━╍╍── 37% · 2h22 │ 7d ━━━╍── 60% · 2d23h │ ☁ 440k ▃▄▂▇▆ ▲ +8.4k │ cache 52 min │ 68 tok/s │ ≈ $4.32 (+$0.84 · +2% 5h) │ 2 agents
 //   Desktop app: the same blocks as tinted, outlined pills; the cost pill keeps the total (the last
 //   prompt in its card) and the agents pill stays, its card splitting the cost by model and effort.
 //
@@ -44,7 +44,12 @@ const TEXT = {
     causes: { model: "model changed", lapsed: "lapsed", prefix: "start changed" },
     underMinute: "< 1 min",
     cost: (usd) => (usd >= 100 ? `≈ $${Math.round(usd)}` : `≈ $${usd.toFixed(2)}`),
-    costWhole: (usd) => (usd < 0.5 ? "< $1" : `≈ $${Math.round(usd)}`),
+    costWhole: (usd) => (usd < COST_MIN ? "$0" : usd < 0.5 ? "< $1" : `≈ $${Math.round(usd)}`),
+    waiting: {
+      reading: "Appears with the next reading.",
+      response: "Appears with the next response.",
+      speed: (tokens) => `Appears with the next response of ${tokens} tokens or more.`,
+    },
     resetsAt: (time, left) => `Resets: ${time} (in ${left})`,
     locale: "en-US",
     balanceLeft: (value) => `${value} left`,
@@ -94,7 +99,7 @@ const TEXT = {
         `This message read only ${share} from the cache (${cause}): it wrote ${tokens} tokens again${surcharge ? `, ${surcharge} more than a message served by the cache` : ""}.`,
       compacted: "Compacted: the next message writes a new, smaller cache.",
     },
-    speed: (rate) => `${rate} t/s`,
+    speed: (rate) => `${rate} tok/s`,
     speedTips: {
       wait: (seconds) => `Last response: first token after ${seconds} s`,
       average: (rate) => `Last prompt: ${rate} on average`,
@@ -123,7 +128,7 @@ const TEXT = {
       batch: (n, wall, usd) => `Last batch: ${n} agents in ${wall}${usd ? ` · ${usd}` : ""}`,
       batchHow: (together, calls) => [together ? `${together.toFixed(1)}× in parallel` : "", calls ? `${calls} ${calls === 1 ? "tool call" : "tool calls"}` : ""].filter(Boolean).join(" · "),
     },
-    icons: { five_hour: "5-hour limit", seven_day: "7-day limit", spend_limit: "Spend limit", reset: "Resets in", cache: "Prompt cache", speed: "Output speed", cost: "Session cost", lastPrompt: "Last prompt", agents: "Agents", day: "Daily budget", weekEnd: "End of the week at this pace", balance: "Balance" },
+    icons: { five_hour: "5-hour limit", seven_day: "7-day limit", spend_limit: "Spend limit", reset: "Resets in", context: "Context", cache: "Prompt cache", speed: "Output speed", cost: "Session cost", lastPrompt: "Last prompt", agents: "Agents", day: "Daily budget", weekEnd: "End of the week at this pace", balance: "Balance" },
     go: {
       quote: (g) => `“${g}”`,
       message: (list) => `You have my approval for all the GOs: ${list.join(", ")}`,
@@ -149,7 +154,12 @@ const TEXT = {
     causes: { model: "modèle changé", lapsed: "délai dépassé", prefix: "début modifié" },
     underMinute: "< 1 min",
     cost: (usd) => (usd >= 100 ? `≈ ${Math.round(usd)} $` : `≈ ${usd.toFixed(2).replace(".", ",")} $`),
-    costWhole: (usd) => (usd < 0.5 ? "< 1 $" : `≈ ${Math.round(usd)} $`),
+    costWhole: (usd) => (usd < COST_MIN ? "0 $" : usd < 0.5 ? "< 1 $" : `≈ ${Math.round(usd)} $`),
+    waiting: {
+      reading: "S’affiche au prochain relevé.",
+      response: "S’affiche à la prochaine réponse.",
+      speed: (tokens) => `S’affiche à la prochaine réponse d’au moins ${tokens} tokens.`,
+    },
     resetsAt: (time, left) => `Remise à zéro : ${time} (dans ${left})`,
     locale: "fr-FR",
     balanceLeft: (value) => `${value} restants`,
@@ -197,7 +207,7 @@ const TEXT = {
         `Ce message n'a lu que ${share} depuis le cache (${cause}) : il a réécrit ${tokens} tokens${surcharge ? `, ${surcharge} de plus qu'un message servi par le cache` : ""}.`,
       compacted: "Compacté : le prochain message écrira un cache neuf, plus petit.",
     },
-    speed: (rate) => `${rate} t/s`,
+    speed: (rate) => `${rate} tok/s`,
     speedTips: {
       wait: (seconds) => `Dernière réponse : premier token après ${seconds.replace(".", ",")} s`,
       average: (rate) => `Dernier message : ${rate} en moyenne`,
@@ -224,7 +234,7 @@ const TEXT = {
       batch: (n, wall, usd) => `Dernier lot : ${n} agents en ${wall}${usd ? ` · ${usd}` : ""}`,
       batchHow: (together, calls) => [together ? `${together.toFixed(1).replace(".", ",")}× en parallèle` : "", calls ? `${calls} ${calls === 1 ? "appel d'outil" : "appels d'outils"}` : ""].filter(Boolean).join(" · "),
     },
-    icons: { five_hour: "Limite 5 h", seven_day: "Limite 7 jours", spend_limit: "Plafond de dépense", reset: "Remise à zéro dans", cache: "Cache de prompt", speed: "Vitesse de sortie", cost: "Coût du fil", lastPrompt: "Dernier prompt", agents: "Agents", day: "Budget par jour", weekEnd: "Fin de semaine à ce rythme", balance: "Solde" },
+    icons: { five_hour: "Limite 5 h", seven_day: "Limite 7 jours", spend_limit: "Plafond de dépense", reset: "Remise à zéro dans", context: "Contexte", cache: "Cache de prompt", speed: "Vitesse de sortie", cost: "Coût du fil", lastPrompt: "Dernier prompt", agents: "Agents", day: "Budget par jour", weekEnd: "Fin de semaine à ce rythme", balance: "Solde" },
     go: {
       quote: (g) => `« ${g} »`,
       message: (list) => `Tu as mon autorisation pour tous les GO : ${list.join(", ")}`,
@@ -250,7 +260,12 @@ const TEXT = {
     causes: { model: "смена модели", lapsed: "истёк срок", prefix: "изменилось начало" },
     underMinute: "< 1 мин",
     cost: (usd) => (usd >= 100 ? `≈ ${Math.round(usd)} $` : `≈ ${usd.toFixed(2).replace(".", ",")} $`),
-    costWhole: (usd) => (usd < 0.5 ? "< 1 $" : `≈ ${Math.round(usd)} $`),
+    costWhole: (usd) => (usd < COST_MIN ? "0 $" : usd < 0.5 ? "< 1 $" : `≈ ${Math.round(usd)} $`),
+    waiting: {
+      reading: "Появится при следующем замере.",
+      response: "Появится со следующим ответом.",
+      speed: (tokens) => `Появится со следующим ответом от ${tokens} токенов.`,
+    },
     resetsAt: (time, left) => `Сброс: ${time} (через ${left})`,
     locale: "ru-RU",
     balanceLeft: (value) => `осталось ${value}`,
@@ -300,7 +315,7 @@ const TEXT = {
     },
     agents: (n) => `${n} ${plural(n, "агент", "агента", "агентов")}`,
     agentsRunning: (running, n) => `${running} в работе · ${n}`,
-    speed: (rate) => `${rate} т/с`,
+    speed: (rate) => `${rate} ток/с`,
     speedTips: {
       wait: (seconds) => `Последний ответ: первый токен через ${seconds.replace(".", ",")} с`,
       average: (rate) => `Последний промпт: в среднем ${rate}`,
@@ -326,7 +341,7 @@ const TEXT = {
       batchHow: (together, calls) =>
         [together ? `${together.toFixed(1).replace(".", ",")}× параллельно` : "", calls ? `${calls} ${plural(calls, "вызов", "вызова", "вызовов")} ${plural(calls, "инструмента", "инструментов", "инструментов")}` : ""].filter(Boolean).join(" · "),
     },
-    icons: { five_hour: "Лимит на 5 часов", seven_day: "Лимит на 7 дней", spend_limit: "Лимит расходов", reset: "Сброс через", cache: "Кэш промпта", speed: "Скорость вывода", cost: "Стоимость сессии", lastPrompt: "Последний промпт", agents: "Агенты", day: "Бюджет на день", weekEnd: "Конец недели при этом темпе", balance: "Баланс" },
+    icons: { five_hour: "Лимит на 5 часов", seven_day: "Лимит на 7 дней", spend_limit: "Лимит расходов", reset: "Сброс через", context: "Контекст", cache: "Кэш промпта", speed: "Скорость вывода", cost: "Стоимость сессии", lastPrompt: "Последний промпт", agents: "Агенты", day: "Бюджет на день", weekEnd: "Конец недели при этом темпе", balance: "Баланс" },
     go: {
       quote: (g) => `«${g}»`,
       message: (list) => `Даю согласие на все GO: ${list.join(", ")}`,
@@ -424,6 +439,10 @@ function weatherSvg(id) {
   const draw = WEATHER_ICONS[id];
   if (!draw) return null;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WEATHER_ICON_SIZE}" height="${WEATHER_ICON_SIZE}" viewBox="0 0 24 24">${draw(WEATHER_ICON_COLORS[id])}</svg>`;
+}
+
+function weatherIcon(Svg, id, alt) {
+  return Svg({ key: "icon", source: weatherSvg(id), alt, width: WEATHER_ICON_SIZE, height: WEATHER_ICON_SIZE });
 }
 
 // Context readings: { tokens, window, percent }, oldest first.
@@ -579,8 +598,10 @@ const AGENT_POLL_GAP = 10_000;
 const AGENT_AT_WORK = new Set(["pending", "running"]);
 let cacheKey = "";
 
+const COST_MIN = 0.005;
 // Session cost in dollars, as /cost totals it; null where the host keeps no ledger.
 let cost = null;
+let isCostWaiting = false;
 // What the last prompt added to it (its subagents included), and the total it started from.
 let lastPrompt = null;
 let promptBase = null;
@@ -662,6 +683,7 @@ function speedTip() {
 function speedBlock({ Text, Svg }, mode) {
   const parts = [];
   if (mode === "svg") parts.push(icon(Svg, "i", "bolt", ICON_COLORS.speed, T.icons.speed));
+  if (!speed) return { key: "speed", tint: TINTS.speed, parts: [...parts, waitingValue(Text)], tip: T.waiting.speed(SPEED_MIN_TOKENS) };
   parts.push(Text({ key: "v", bold: true, children: speedText(speed) }));
   return { key: "speed", tint: TINTS.speed, parts, tip: speedTip() };
 }
@@ -762,6 +784,7 @@ export function register(on, options) {
   on("session.end", async ($, e, next) => {
     if (e.reason === "clear") {
       resetConversation();
+      isCostWaiting = cost !== null;
       cost = null;
       promptBase = null;
       agents = [];
@@ -852,7 +875,7 @@ export function register(on, options) {
       const usage = await $.session.usage();
       pushReading(usage.context);
       if (usage.cost) {
-        cost = costOf(usage.cost);
+        updateCost(usage.cost);
         if (cost === null) lastPrompt = null;
         else if (promptBase !== null && cost >= promptBase) lastPrompt = cost - promptBase;
         promptBase = cost;
@@ -900,7 +923,7 @@ export function register(on, options) {
 
   on("session.measure", async ($, e, next) => {
     if (!codexbarSource && e.changed.includes("rateLimits") && e.rateLimits.length > 0) await shareLimits($, e.rateLimits);
-    if (e.cost) cost = costOf(e.cost);
+    if (e.cost) updateCost(e.cost);
     $.ui.invalidate("ui.render");
     return next(e);
   });
@@ -908,11 +931,12 @@ export function register(on, options) {
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
     const props = e.props ?? e;
     if (hasConversationMoved) await followConversation($);
-    if (props.hasSurvey || (readings.length === 0 && limits.list.length === 0)) return next(e);
+    if (props.hasSurvey || cacheEnv.isOfficialProvider === undefined) return next(e);
     const elements = $.ui.resolve(e);
     const now = await $.clock.now();
     mainNow = await sessionModel($);
     const line = drawLine(elements, e.surface, props.bodyColumns ?? 80, now);
+    if (!line) return next(e);
     // Mods placed after us draw below our line; an empty drawing adds no blank line.
     const below = await next(e);
     return withGoPill($, e, isBlank(below) ? line : elements.Box({ flexDirection: "column", children: [line, below] }));
@@ -946,7 +970,7 @@ async function openConversation($) {
   await restoreTurns($);
   const usage = await $.session.usage();
   pushReading(usage.context);
-  cost = costOf(usage.cost);
+  updateCost(usage.cost);
   if (cost === null) lastPrompt = null;
   promptBase = cost;
   promptBase5h = fiveHourOf(usage.rateLimits);
@@ -1750,6 +1774,11 @@ function priceOf(model, tokens = 0) {
   return price.over && tokens > price.over.at ? price.over : price;
 }
 
+function updateCost(sessionCost) {
+  cost = costOf(sessionCost);
+  isCostWaiting = false;
+}
+
 function costOf(sessionCost) {
   if (!sessionCost || sessionCost.hasUnknownPrice || cacheEnv.isListPriced === false) return null;
   return Number.isFinite(sessionCost.usd) ? sessionCost.usd : null;
@@ -1795,7 +1824,7 @@ function cacheState(now) {
   if (cacheEnv.off) return null;
   if (cacheEnv.isOfficialProvider === false && !configuredTtl()) return null;
   if (compacted) return { tone: "none", value: T.compacted, detail: "", tip: T.tips.compacted };
-  if (!cache) return { tone: "none", value: "—", detail: "" };
+  if (!cache) return { tone: "none", value: WAITING, detail: "", tip: T.waiting.response, isWaiting: true };
   const left = cache.at + ttlMs() - now;
   const tokens = readings.length > 0 ? readings[readings.length - 1].tokens : promptOf(cache);
   const ttl = ttlMs();
@@ -2195,12 +2224,21 @@ function divider(Text, key) {
   return Text({ key, dimColor: true, children: SEP });
 }
 
+const WAITING = "—";
+
+function waitingValue(Text) {
+  return Text({ key: "v", dimColor: true, children: WAITING });
+}
+
 function gaugeBlock({ Box, Text, Svg }, mode, g, solo = false) {
   // The bar carries the color; the text stays in the theme's color, readable everywhere.
   const color = ICON_COLORS[g.kind] ?? ICON_COLORS.spend_limit;
+  const key = "gauge-" + g.label;
+  const tint = TINTS[g.kind] ?? TINTS.spend_limit;
   const parts = [];
   if (mode === "svg") parts.push(icon(Svg, "k", LIMIT_ICONS[g.kind] ?? (g.kind.startsWith("window_") ? "gauge" : "coin"), color, T.icons[g.kind] ?? g.label));
   parts.push(Text({ key: "l", children: g.label }));
+  if (g.isWaiting) return { key, tint, parts: [...parts, waitingValue(Text)], tip: T.waiting.reading };
   if (mode === "svg" && Svg) parts.push(Svg({ key: "g", source: svgGauge(g, solo ? GAUGE.solo : GAUGE.width), alt: T.gaugeAlt(g.label, g.value), width: solo ? GAUGE.solo : GAUGE.width, height: GAUGE.height }));
   if (mode === "text") parts.push(textGauge(Box, Text, g));
   parts.push(Text(g.tone === "alert" ? { key: "v", bold: true, color: TONES.alert.text, children: g.value } : { key: "v", bold: true, children: g.value }));
@@ -2226,8 +2264,8 @@ function gaugeBlock({ Box, Text, Svg }, mode, g, solo = false) {
   const tipLines = g.out ? [T.runOutTip(momentOf(g.out.at)), recentLine(g.out.recent)] : end ? [T.weekEndTip(T.percent(g.end.end))] : [];
   if (workWeek && g.kind === "seven_day") tipLines.push(T.workWeek);
   return {
-    key: "gauge-" + g.label,
-    tint: TINTS[g.kind] ?? TINTS.spend_limit,
+    key,
+    tint,
     parts,
     tip: tipLines.filter(Boolean).join("\n"),
     tipFooter: resetFooterOf(g),
@@ -2240,37 +2278,90 @@ function resetFooterOf(g) {
 
 // What a day may use of the 7-day limit until its reset: what is left over the days left.
 function dayBudget(g) {
-  return (100 - g.used) / Math.max(counted(g.resetMs - g.left, g.resetMs) / DAY, 1);
+  return (100 - bound(g.used)) / Math.max(counted(g.resetMs - g.left, g.resetMs) / DAY, 1);
 }
 
 // The pill that takes the 5-hour window's place on a plan with the weekly limit alone.
 function dayBlock({ Text, Svg }, mode, g) {
-  const value = T.share(dayBudget(g));
   const parts = [];
-  if (mode === "svg") {
-    parts.push(icon(Svg, "i", "day", ICON_COLORS.five_hour, T.icons.day), Text({ key: "v", bold: true, children: value }), Text({ key: "d", dimColor: true, children: T.perDay }));
-  } else parts.push(Text({ key: "v", children: T.perDayShort(value) }));
-  const tip = [T.dayTips.budget(T.percent(Math.round(100 - g.used)), value)];
+  if (mode === "svg") parts.push(icon(Svg, "i", "day", ICON_COLORS.five_hour, T.icons.day));
+  if (g.isWaiting) return { key: "day", tint: TINTS.five_hour, parts: [...parts, waitingValue(Text)], tip: T.waiting.reading };
+  const value = T.share(dayBudget(g));
+  if (mode === "svg") parts.push(Text({ key: "v", bold: true, children: value }), Text({ key: "d", dimColor: true, children: T.perDay }));
+  else parts.push(Text({ key: "v", children: T.perDayShort(value) }));
+  const tip = [T.dayTips.budget(T.percent(Math.round(100 - bound(g.used))), value)];
   if (g.today !== null) tip.push(T.dayTips.today(T.share(g.today)));
   if (workWeek) tip.push(T.workWeek);
   const hasCard = mode === "svg";
   return { key: "day", tint: TINTS.five_hour, parts, tip: hasCard ? tip.join("\n") : "", tipFooter: hasCard ? resetFooterOf(g) : "" };
 }
 
-// The weekly limit shown without a 5-hour window, with time left: the gauge the day pill reads.
-// A 5-hour window that already reset is hidden but still says the plan has one: read from the
-// account's limits, not from the gauges drawn.
-function soloWeek(gauges) {
-  if (limits.list.some((l) => l.kind === "five_hour")) return null;
+// The weekly limit of a plan without a 5-hour window: the gauge the day pill reads. The terminal
+// drops the day once nothing is left; the app keeps the pill in its place.
+// A 5-hour window that already reset still says the plan has one: read from the account's
+// limits, not from the gauges drawn.
+function soloWeek(gauges, desktop) {
+  if (hasFiveHour()) return null;
   const g = gauges.find((g) => g.kind === "seven_day");
-  return g && g.left > 0 && g.used < 100 ? g : null;
+  if (!g || g.left === null) return null;
+  return desktop || (g.left > 0 && g.used < 100) ? g : null;
 }
 
-function balanceBlock({ Text, Svg }, mode, balance) {
+function hasFiveHour() {
+  return limits.list.some((limit) => limit.kind === "five_hour");
+}
+
+function balanceBlock({ Text, Svg }, mode, balance, isWaiting) {
   const parts = [];
   if (mode === "svg") parts.push(icon(Svg, "i", "coin", ICON_COLORS.spend_limit, T.icons.balance));
-  parts.push(Text({ key: "v", bold: true, children: T.balanceLeft(balance) }));
-  return { key: "balance", tint: TINTS.spend_limit, parts, tip: "" };
+  parts.push(isWaiting ? waitingValue(Text) : Text({ key: "v", bold: true, children: T.balanceLeft(balance) }));
+  return { key: "balance", tint: TINTS.spend_limit, parts, tip: isWaiting ? T.waiting.reading : "" };
+}
+
+function contextBlock({ Box, Text, Svg }, desktop) {
+  const cur = readings[readings.length - 1];
+  if (!hasContext()) {
+    return { key: "context", tint: TINTS.context, parts: [weatherIcon(Svg, "clear", T.icons.context), waitingValue(Text)], tip: T.waiting.response };
+  }
+  const f = forecastFor(cur.percent);
+  const title = T.contextAlt(T.weather[f.id], T.percent(cur.percent), short(cur.window));
+  const parts = [desktop ? weatherIcon(Svg, f.id, title) : Text({ key: "icon", color: f.color, bold: true, children: f.icon }), Text({ key: "tokens", bold: true, children: short(cur.tokens) })];
+  // A single reading draws no trend: the bars wait for the second turn.
+  if (readings.length >= 2) {
+    if (desktop) {
+      parts.push(divider(Text, "s"));
+      parts.push(Svg({ key: "spark", source: barsSvg(SPARK_COLORS[f.color] ?? SPARK_COLORS.blue), alt: T.turnsAlt(turnDeltas().length), width: barsWidth(turnDeltas().length), height: SPARK.height }));
+    } else {
+      parts.push(Box({ key: "spark", flexDirection: "row", children: chartText(Text, f.color) }));
+    }
+    const trend = trendWord();
+    if (trend) parts.push(Text({ key: "d", dimColor: true, children: trend }));
+  }
+  return { key: "context", tint: TINTS.context, parts, tip: title };
+}
+
+function costBlock({ Text, Svg }, desktop) {
+  const promptShare = lastPromptText();
+  const totalIcon = desktop ? [icon(Svg, "i", "coin", ICON_COLORS.cost, T.icons.cost)] : [];
+  if (desktop && isCostWaiting) return { key: "cost", tint: TINTS.cost, parts: [...totalIcon, waitingValue(Text)], tip: T.waiting.response };
+  if (cost !== null && (desktop || cost >= COST_MIN)) {
+    if (!desktop) {
+      const parts = [Text({ key: "v", bold: true, children: T.cost(cost) })];
+      if (promptShare) parts.push(Text({ key: "d", dimColor: true, children: `(${promptShare})` }));
+      return { key: "cost", tint: TINTS.cost, parts };
+    }
+    // The app's pill keeps the total in whole dollars; the cents and the last prompt go to the card.
+    const parts = [...totalIcon, Text({ key: "v", bold: true, children: T.costWhole(cost) })];
+    const isPlan = limits.list.some((limit) => limit.kind === "five_hour" || limit.kind === "seven_day");
+    const tip = [T.costTips.total(cost < COST_MIN ? T.costWhole(cost) : T.cost(cost)), isPlan ? T.costTips.plan : T.costTips.api];
+    if (promptShare) tip.push(T.costTips.last(promptShare));
+    return { key: "cost", tint: TINTS.cost, parts, tip: tip.join("\n") };
+  }
+  if (!promptShare && !(desktop && hasFiveHour())) return null;
+  const parts = desktop ? [icon(Svg, "i", "prompt", ICON_COLORS.cost, T.icons.lastPrompt)] : [];
+  if (!promptShare && lastPrompt5h === null) return { key: "cost", tint: TINTS.cost, parts: [...parts, waitingValue(Text)], tip: T.waiting.response };
+  parts.push(Text({ key: "v", bold: true, children: promptShare || T.lastPrompt5h(lastPrompt5h) }));
+  return { key: "cost", tint: TINTS.cost, parts };
 }
 
 function cacheBlock({ Text, Svg }, mode, state) {
@@ -2347,68 +2438,32 @@ function svgGauge(g, width = GAUGE.width) {
 function drawLine(elements, surface, columns, now) {
   const { Box, Text, Svg } = elements;
   const desktop = surface === "desktop" && !!Svg;
-  // A window that already reset has no valid reading: hidden until the next one.
+  // A window that already reset has no valid reading: a dash in the app, hidden in the terminal,
+  // until the next one. The same goes for every figure not measured yet.
   const isCodexbarStale = Boolean(codexbarSource) && now - limits.at > codexbarSource.staleAfter;
-  const gauges = (isCodexbarStale ? [] : limits.list).filter((limit) => !(Date.parse(limit.resetsAt ?? "") <= now)).map((limit) => gaugeOf(limit, now));
-  const balance = isCodexbarStale ? "" : (limits.balance ?? "");
-  const cacheNow = cacheState(now);
+  const gauges = limits.list
+    .map((limit) => ({ ...gaugeOf(limit, now), isWaiting: isCodexbarStale || Date.parse(limit.resetsAt ?? "") <= now }))
+    .filter((g) => desktop || !g.isWaiting);
+  const balance = isCodexbarStale && !desktop ? "" : (limits.balance ?? "");
+  const cacheFound = cacheState(now);
+  const cacheNow = desktop || !cacheFound?.isWaiting ? cacheFound : null;
   // Drawn bars in the app; in the terminal, characters when the line fits, otherwise no bar or detail.
   let mode = "svg";
   if (!desktop) mode = textWidth(gauges, cacheNow, balance) <= columns - RESERVED_COLUMNS ? "text" : "none";
 
   const blocks = [];
-  const solo = soloWeek(gauges);
+  const solo = soloWeek(gauges, desktop);
   for (const g of gauges) {
     if (g === solo && mode !== "none") blocks.push(dayBlock(elements, mode, g));
     blocks.push(gaugeBlock(elements, mode, g, g === solo));
   }
-  if (balance) blocks.push(balanceBlock(elements, mode, balance));
-  if (readings.length > 0) {
-    const cur = readings[readings.length - 1];
-    const f = forecastFor(cur.percent);
-    const title = T.contextAlt(T.weather[f.id], T.percent(cur.percent), short(cur.window));
-    const icon = desktop
-      ? Svg({ key: "icon", source: weatherSvg(f.id), alt: title, width: WEATHER_ICON_SIZE, height: WEATHER_ICON_SIZE })
-      : Text({ key: "icon", color: f.color, bold: true, children: f.icon });
-    const parts = [icon, Text({ key: "tokens", bold: true, children: short(cur.tokens) })];
-    // A single reading draws no trend: the bars wait for the second turn.
-    if (readings.length >= 2) {
-      if (desktop) {
-        parts.push(divider(Text, "s"));
-        parts.push(Svg({ key: "spark", source: barsSvg(SPARK_COLORS[f.color] ?? SPARK_COLORS.blue), alt: T.turnsAlt(turnDeltas().length), width: barsWidth(turnDeltas().length), height: SPARK.height }));
-      } else {
-        parts.push(Box({ key: "spark", flexDirection: "row", children: chartText(Text, f.color) }));
-      }
-      const trend = trendWord();
-      if (trend) parts.push(Text({ key: "d", dimColor: true, children: trend }));
-    }
-    blocks.push({ key: "context", tint: TINTS.context, parts, tip: title });
-  }
+  if (balance) blocks.push(balanceBlock(elements, mode, balance, isCodexbarStale));
+  if (desktop || hasContext()) blocks.push(contextBlock(elements, desktop));
   if (cacheNow) blocks.push(cacheBlock(elements, mode, cacheNow));
-  if (speed && mode !== "none") blocks.push(speedBlock(elements, mode));
-  // The cost goes first when the terminal is short of room.
-  const hasCost = cost !== null && cost >= 0.005;
-  const promptShare = lastPromptText();
-  if (!hasCost && promptShare && mode !== "none") {
-    const parts = [Text({ key: "v", bold: true, children: promptShare })];
-    if (desktop) parts.unshift(icon(Svg, "i", "prompt", ICON_COLORS.cost, T.icons.lastPrompt));
-    blocks.push({ key: "cost", tint: TINTS.cost, parts });
-  }
-  if (hasCost && mode !== "none") {
-    // In the app the pill shows whole dollars; the card keeps the cents.
-    const parts = [Text({ key: "v", bold: true, children: desktop ? T.costWhole(cost) : T.cost(cost) })];
-    if (desktop) {
-      // The app keeps the total; the last prompt goes to the card.
-      parts.unshift(icon(Svg, "i", "coin", ICON_COLORS.cost, T.icons.cost));
-      const isPlan = limits.list.some((limit) => limit.kind === "five_hour" || limit.kind === "seven_day");
-      const tip = [T.costTips.total(T.cost(cost)), isPlan ? T.costTips.plan : T.costTips.api];
-      if (promptShare) tip.push(T.costTips.last(promptShare));
-      blocks.push({ key: "cost", tint: TINTS.cost, parts, tip: tip.join("\n") });
-    } else {
-      if (promptShare) parts.push(Text({ key: "d", dimColor: true, children: `(${promptShare})` }));
-      blocks.push({ key: "cost", tint: TINTS.cost, parts });
-    }
-  }
+  // The speed and the cost go first when the terminal is short of room.
+  if ((desktop || speed) && mode !== "none") blocks.push(speedBlock(elements, mode));
+  const costNow = mode === "none" ? null : costBlock(elements, desktop);
+  if (costNow) blocks.push(costNow);
   // Agents last. In the app the pill stays, its card splitting the cost by model and effort; in
   // the terminal the count shows once the thread has run one.
   const crew = teamSize();
@@ -2419,6 +2474,7 @@ function drawLine(elements, surface, columns, now) {
     blocks.push({ key: "agents", tint: TINTS.agents, parts, tip: desktop ? teamTip(now) : "" });
   }
 
+  if (blocks.length === 0) return null;
   const row = (b) => ({ key: b.key, flexDirection: "row", columnGap: 1, alignItems: "center", children: b.parts });
   if (desktop) {
     // Pills: tinted, outlined, side by side. The app rounds a Box only through its border, and
@@ -2453,7 +2509,7 @@ function drawLine(elements, surface, columns, now) {
 function textWidth(gauges, cacheNow, balance) {
   let width = 0;
   let blocks = 0;
-  if (readings.length > 0) {
+  if (hasContext()) {
     const cur = readings[readings.length - 1];
     width += 2 + short(cur.tokens).length;
     if (readings.length >= 2) width += 1 + turnDeltas().length + 1 + trendWord().length;
@@ -2480,7 +2536,7 @@ function textWidth(gauges, cacheNow, balance) {
     blocks++;
   }
   const promptShare = lastPromptText();
-  if (cost !== null && cost >= 0.005) {
+  if (cost !== null && cost >= COST_MIN) {
     width += T.cost(cost).length + (promptShare ? 3 + promptShare.length : 0);
     blocks++;
   } else if (promptShare) {
@@ -2652,6 +2708,10 @@ function pushReading(context) {
   if (last && last.tokens === tokens && tokens > 0) return;
   readings.push({ tokens, window: context.window, percent });
   if (readings.length > HISTORY) readings = readings.slice(-HISTORY);
+}
+
+function hasContext() {
+  return readings.length > 0 && readings[readings.length - 1].tokens > 0;
 }
 
 function forecastFor(percent) {

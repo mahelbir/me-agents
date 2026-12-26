@@ -16,7 +16,8 @@ behind another provider's address or for a model with no known price, and the
 cache share hidden until the provider reports cache tokens; the commands run in
 the background, and nothing run in a session no window shows; the figures of a
 session resumed in the same process read back; an output speed pill, which
-takes the bolt icon, and a clock icon on the cache pill.
+takes the bolt icon, and a clock icon on the cache pill; every pill in the app
+kept in its place, with a dash until its figure is measured.
 
 token-weather-usage includes code adapted from the Token Weather example mod
 (context weather, context tokens, recent turns chart) in

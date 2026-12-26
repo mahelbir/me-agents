@@ -74,6 +74,153 @@ async function cardOf(ui: any, pillKey: string): Promise<string | null> {
   return lines.join("\n");
 }
 
+async function pillKeys(ui: any): Promise<string[]> {
+  const row = ((await ui.findAll({ type: "Box" })) as any[]).find((b) => b.props?.flexWrap === "wrap");
+  return (row.children as any[]).map((c) => c.props?.key ?? c.key);
+}
+
+async function pillText(ui: any, pillKey: string): Promise<string> {
+  const pill: any = await ui.find({ type: "Box", key: pillKey });
+  return ((pill?.children ?? []) as any[]).filter((c) => c?.props?.position !== "absolute").flatMap(strings).join(" ");
+}
+
+const NEW_SESSION_USAGE = { startedAt: NOW, context: { tokens: 0, window: 1_000_000, percent: 0 }, rateLimits: LIMITS, cost: { usd: 0 } };
+const PILL_KEYS = ["gauge-5h", "gauge-7d", "context", "cache", "speed", "cost", "agents"];
+
+test("standard, app: a new session shows every pill, a dash where nothing is measured and 0 where it is zero", async ($, on) => {
+  world(on);
+  on("session.usage", () => ({ value: NEW_SESSION_USAGE }));
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  const { ui } = await band($, "desktop");
+  expect(await pillKeys(ui)).toEqual(PILL_KEYS);
+  for (const key of ["context", "cache", "speed"]) expect(await pillText(ui, key)).toBe("—");
+  expect(await pillText(ui, "cost")).toBe("$0");
+  expect(await pillText(ui, "agents")).toBe("0");
+  expect(await cardOf(ui, "context")).toBe("Appears with the next response.");
+  expect(await cardOf(ui, "cache")).toBe("Appears with the next response.");
+  expect(await cardOf(ui, "speed")).toBe("Appears with the next response of 100 tokens or more.");
+  expect(await cardOf(ui, "cost")).toContain("Thread cost $0");
+});
+
+test("standard, terminal: only the figures that are there", async ($, on) => {
+  world(on);
+  on("session.usage", () => ({ value: NEW_SESSION_USAGE }));
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  const { texts } = await band($, "terminal");
+  expect(texts).toContain("32%");
+  for (const text of ["—", "cache", "☀", "0", "$0", "≈ $0.00"]) expect(texts).not.toContain(text);
+});
+
+test("standard, app: the pills keep their places once the figures come", async ($, on) => {
+  const clock = world(on);
+  const usages = [NEW_SESSION_USAGE, { ...NEW_SESSION_USAGE, context: { tokens: 107_000, window: 1_000_000, percent: 11 }, cost: { usd: 4 } }];
+  let call = 0;
+  on("session.usage", () => ({ value: usages[Math.min(call++, usages.length - 1)] }));
+  on("agent.list", () => ({ value: [] }));
+  on("turn.complete", () => ({ text: "" }));
+  on("turn.step", async function* (_$: any, e: any) {
+    yield { kind: "text", index: 0, text: "Hello" };
+    await clock.advance(5_000);
+    yield { kind: "text", index: 0, text: " there" };
+    return { turnId: e.turnId, index: e.index, answer: "Hello there", toolUses: [], stopReason: "end_turn", usage: { ...HIT, output_tokens: 340 } };
+  });
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  await step($, HIT);
+  await $.turn.complete({ answer: "ok" } as any);
+  const { ui, texts } = await band($, "desktop");
+  expect(await pillKeys(ui)).toEqual(PILL_KEYS);
+  expect(texts).not.toContain("—");
+  for (const text of ["107k", "68 tok/s", "≈ $4"]) expect(texts).toContain(text);
+});
+
+test("standard, app: a limit whose window reset keeps its pill until the next reading", async ($, on) => {
+  world(on);
+  withUsage(on, [{ ...LIMITS[1], resetsAt: new Date(NOW - 60_000).toISOString() }, LIMITS[0]]);
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  const { ui } = await band($, "desktop");
+  expect((await pillKeys(ui)).slice(0, 2)).toEqual(["gauge-5h", "gauge-7d"]);
+  expect(await pillText(ui, "gauge-5h")).toBe("5h —");
+  expect(await cardOf(ui, "gauge-5h")).toBe("Appears with the next reading.");
+  expect(await pillText(ui, "gauge-7d")).toContain("59%");
+});
+
+const WEEK_ALONE_ENDS = [
+  { name: "used up", percentUsed: 100, resetsAt: NOW + 86_400_000, day: "0% a day", week: "7d 100% │ 1d00h" },
+  { name: "past the limit", percentUsed: 104, resetsAt: NOW + 86_400_000, day: "0% a day", week: "7d 104% │ 1d00h" },
+  { name: "reset", percentUsed: 40, resetsAt: NOW - 60_000, day: "—", week: "7d —" },
+];
+
+for (const { name, percentUsed, resetsAt, day, week } of WEEK_ALONE_ENDS) {
+  test(`standard, app: the weekly limit alone, ${name}, keeps its day pill`, async ($, on) => {
+    world(on);
+    withUsage(on, [{ kind: "seven_day", percentUsed, resetsAt: new Date(resetsAt).toISOString() }]);
+    await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+    const { ui } = await band($, "desktop");
+    expect((await pillKeys(ui)).slice(0, 2)).toEqual(["day", "gauge-7d"]);
+    expect(await pillText(ui, "day")).toBe(day);
+    expect(await pillText(ui, "gauge-7d")).toBe(week);
+  });
+}
+
+test("standard, app: what does not apply to the session has no pill", async ($, on) => {
+  world(on, { ANTHROPIC_BASE_URL: "https://llm.example.com/v1" });
+  on("session.usage", () => ({ value: { ...NEW_SESSION_USAGE, rateLimits: [] } }));
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  const { ui } = await band($, "desktop");
+  expect(await pillKeys(ui)).toEqual(["context", "speed", "agents"]);
+});
+
+test("standard: nothing measured at all draws the app's pills and no terminal line", async ($, on) => {
+  world(on);
+  on("session.usage", () => ({ value: { startedAt: NOW, rateLimits: [] } }));
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  expect(await pillKeys((await band($, "desktop")).ui)).toEqual(["context", "cache", "speed", "agents"]);
+  expect((await band($, "terminal")).texts).toEqual([]);
+});
+
+test("standard, app: without a price, the 5-hour share takes the cost's place", async ($, on) => {
+  world(on);
+  on("turn.complete", () => ({ text: "" }));
+  on("session.usage", () => ({ value: { ...NEW_SESSION_USAGE, cost: { usd: 4, hasUnknownPrice: true } } }));
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  let { ui } = await band($, "desktop");
+  expect(await pillKeys(ui)).toEqual(PILL_KEYS);
+  expect(await pillText(ui, "cost")).toBe("—");
+  expect(await cardOf(ui, "cost")).toBe("Appears with the next response.");
+  await $.turn.complete({ answer: "ok" } as any);
+  ({ ui } = await band($, "desktop"));
+  expect(await pillText(ui, "cost")).toBe("+0% 5h");
+});
+
+test("standard, app: a clear empties the pills and keeps their places", async ($, on) => {
+  world(on);
+  on("session.end", (_$: any, e: any) => ({ sessionId: e.sessionId }));
+  on("session.usage", () => ({ value: { ...NEW_SESSION_USAGE, context: { tokens: 107_000, window: 1_000_000, percent: 11 }, cost: { usd: 4 } } }));
+  await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  await ($ as any).session.end({ reason: "clear", sessionId: "session-1" } as any);
+  const { ui } = await band($, "desktop");
+  expect(await pillKeys(ui)).toEqual(PILL_KEYS);
+  for (const key of ["context", "cache", "speed", "cost"]) expect(await pillText(ui, key)).toBe("—");
+  expect(((await ui.findAll({ type: "Svg" })) as any[]).some((s) => s.props?.alt === "Session cost")).toBe(true);
+});
+
+const WAITING_LANGUAGES = [
+  { lang: "fr_FR.UTF-8", response: "S’affiche à la prochaine réponse.", speed: "S’affiche à la prochaine réponse d’au moins 100 tokens.", cost: "0 $" },
+  { lang: "ru_RU.UTF-8", response: "Появится со следующим ответом.", speed: "Появится со следующим ответом от 100 токенов.", cost: "0 $" },
+];
+
+for (const { lang, response, speed, cost } of WAITING_LANGUAGES) {
+  test(`standard, app: a new session in ${lang}`, async ($, on) => {
+    world(on, { LANG: lang });
+    on("session.usage", () => ({ value: NEW_SESSION_USAGE }));
+    await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+    const { ui } = await band($, "desktop");
+    expect(await cardOf(ui, "context")).toBe(response);
+    expect(await cardOf(ui, "speed")).toBe(speed);
+    expect(await pillText(ui, "cost")).toBe(cost);
+  });
+}
+
 for (const surface of ["terminal", "desktop"] as const) {
   test(`band ${surface}`, async ($, on) => {
     world(on);
@@ -96,9 +243,9 @@ for (const surface of ["terminal", "desktop"] as const) {
       expect(texts).not.toContain("3d00h");
       expect(texts.some((t) => /^⚠ \S/.test(t) && !t.startsWith("⚠ out"))).toBe(true);
     }
-    // No request yet: the cache block waits, no cost without a ledger. In the app the clock face stands for the word.
-    if (surface === "terminal") expect(texts).toContain("cache");
-    expect(texts).toContain("—");
+    // No request yet: the app's pills wait with a dash, the terminal leaves them out.
+    expect(texts.includes("—")).toBe(surface === "desktop");
+    expect(texts).not.toContain("cache");
     if (surface === "desktop") {
       const svgs = (await ui.findAll({ type: "Svg" })) as any[];
       // The weather word sits in the context pill's hover card; no drawing is interactive any more
@@ -106,8 +253,6 @@ for (const surface of ["terminal", "desktop"] as const) {
       expect(svgs.some((s) => s.props?.alt === "Clear · 11% of 1M")).toBe(true);
       expect(await cardOf(ui, "context")).toBe("Clear · 11% of 1M");
       for (const s of svgs) expect(s.props?.isInteractive).toBeFalsy();
-      // No request yet: no card on the cache pill.
-      expect(await cardOf(ui, "cache")).toBeNull();
       // Hover cards: hidden, revealed by the pill's hover, in the theme's colors.
       const cards = await cardNodes(ui);
       expect(cards.length).toBeGreaterThan(0);
@@ -119,8 +264,8 @@ for (const surface of ["terminal", "desktop"] as const) {
       }
       // Pills: tinted and rounded, without the border's vertical padding.
       const pills = ((await ui.findAll({ type: "Box" })) as any[]).filter((b) => b.props?.backgroundColor && b.props?.position !== "absolute");
-      // Context, 5 hours, 7 days, cache, and the agents pill, which stays in the app.
-      expect(pills.length).toBe(5);
+      // 5 hours, 7 days, context, cache, speed, the last prompt's 5-hour share, agents.
+      expect(pills.length).toBe(7);
       for (const p of pills) {
         expect(p.props?.borderStyle).toBe("round");
         expect(p.props?.paddingY).toBe(0);
@@ -132,7 +277,7 @@ for (const surface of ["terminal", "desktop"] as const) {
     // 5 hours before 7 days, whatever the order received.
     expect(texts.indexOf("5h")).toBeLessThan(texts.indexOf("7d"));
     expect(texts.indexOf("7d")).toBeLessThan(texts.indexOf("107k"));
-    expect(texts.indexOf("107k")).toBeLessThan(texts.indexOf("—"));
+    if (surface === "desktop") expect(texts.indexOf("107k")).toBeLessThan(texts.indexOf("—"));
     // A single reading: no turns chart yet.
     expect(texts).not.toContain("turns");
     // Outside an alert, the percentage keeps the theme's color.
@@ -175,7 +320,9 @@ test("auto: LC_ALL comes before LANG", async ($, on) => {
 test("auto: Russian when LANG is Russian", async ($, on) => {
   world(on, { LANG: "ru_RU.UTF-8" });
   withUsage(on, LIMITS);
+  engineStep(on, [HIT]);
   await $.session.start({ source: "startup", cwd: "/tmp" } as any);
+  await step($, HIT);
   const { texts } = await band($, "terminal");
   expect(texts).toContain("107k");
   expect(texts).toContain("5ч");
@@ -192,7 +339,7 @@ test("auto: English when LANG is another language", async ($, on) => {
   expect(texts).toContain("7d");
 });
 
-test("a window that already reset is hidden", async ($, on) => {
+test("a window that already reset is hidden in the terminal", async ($, on) => {
   world(on);
   withUsage(on, [
     { kind: "five_hour", percentUsed: 80, resetsAt: new Date(NOW - 60_000).toISOString() },
@@ -420,7 +567,7 @@ test("with a 5-hour window: no day pill, the week keeps its countdown", async ($
   expect(texts.some((t) => t.startsWith("→"))).toBe(false);
 });
 
-test("a 5-hour window that already reset: hidden, and the week stays as on a 5-hour plan", async ($, on) => {
+test("a 5-hour window that already reset: no bar, and the week stays as on a 5-hour plan", async ($, on) => {
   world(on);
   withUsage(on, [...WEEK_ALONE, { kind: "five_hour", percentUsed: 80, resetsAt: new Date(NOW - 3_600_000).toISOString() }]);
   await $.session.start({ source: "startup", cwd: "/tmp" } as any);
@@ -774,6 +921,9 @@ test("codexbar: idle sessions check every minute, and limits CodexBar stopped re
   const { texts } = await band($, "terminal");
   expect(texts).not.toContain("41%");
   expect(texts).not.toContain("5h");
+  const { ui } = await band($, "desktop");
+  expect(await pillText(ui, "gauge-5h")).toBe("5h —");
+  expect(await cardOf(ui, "gauge-5h")).toBe("Appears with the next reading.");
 });
 
 async function advanceMinutes(clock: any, minutes: number) {
@@ -1302,10 +1452,10 @@ test("speed: the last response's tokens per second, the first token's wait in th
   const { texts, response } = await speedStep($);
   expect(texts).toEqual(["Hello", " there"]);
   expect(response.answer).toBe("Hello there");
-  expect((await band($, "terminal")).texts).toContain("68 t/s");
+  expect((await band($, "terminal")).texts).toContain("68 tok/s");
   const desktop = await band($, "desktop");
-  expect(desktop.texts).toContain("68 t/s");
-  expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 2 s\nLast prompt: 68 t/s on average");
+  expect(desktop.texts).toContain("68 tok/s");
+  expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 2 s\nLast prompt: 68 tok/s on average");
 });
 
 const SPEED_SKIPPED_REPLIES = [
@@ -1321,12 +1471,12 @@ for (const skippedReply of SPEED_SKIPPED_REPLIES) {
   test(`speed: ${skippedReply.name}: no figure at first, then the last one stays`, async ($, on) => {
     await speedSession($, on, [skippedReply, SPEED_REPLY, skippedReply]);
     await speedStep($);
-    expect((await band($, "terminal")).texts.join(" ")).not.toContain("t/s");
+    expect((await band($, "terminal")).texts.join(" ")).not.toContain("tok/s");
     await speedStep($);
     await speedStep($);
     const desktop = await band($, "desktop");
-    expect(desktop.texts).toContain("68 t/s");
-    expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 2 s\nLast prompt: 68 t/s on average");
+    expect(desktop.texts).toContain("68 tok/s");
+    expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 2 s\nLast prompt: 68 tok/s on average");
   });
 }
 
@@ -1335,38 +1485,38 @@ test("speed: the average covers one prompt's responses by their time, a new prom
   await speedStep($);
   await speedStep($, { index: 1 });
   let desktop = await band($, "desktop");
-  expect(desktop.texts).toContain("100 t/s");
-  expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 1.5 s\nLast prompt: 89 t/s on average");
+  expect(desktop.texts).toContain("100 tok/s");
+  expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 1.5 s\nLast prompt: 89 tok/s on average");
   await speedStep($, { turnId: "prompt-2" });
   desktop = await band($, "desktop");
-  expect(desktop.texts).toContain("50 t/s");
-  expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 0.8 s\nLast prompt: 50 t/s on average");
+  expect(desktop.texts).toContain("50 tok/s");
+  expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 0.8 s\nLast prompt: 50 tok/s on average");
 });
 
 test("speed: a tool the API runs inside the response does not slow the figure", async ($, on) => {
   const serverToolUses = (now: number) => [{ id: "s1", name: "advisor", input: {}, startedAt: now - 12_000, endedAt: now - 2_000 }];
   await speedSession($, on, [{ waitMs: 2_000, streamMs: 15_000, tokens: 340, serverToolUses }]);
   await speedStep($);
-  expect((await band($, "terminal")).texts).toContain("68 t/s");
+  expect((await band($, "terminal")).texts).toContain("68 tok/s");
 });
 
 test("speed: another model's short answer drops the figure of the model before", async ($, on) => {
   await speedSession($, on, [SPEED_REPLY, { waitMs: 500, streamMs: 4, tokens: 20 }]);
   await speedStep($);
   await speedStep($, { model: "claude-haiku-5-5" });
-  expect((await band($, "terminal")).texts.join(" ")).not.toContain("t/s");
+  expect((await band($, "terminal")).texts.join(" ")).not.toContain("tok/s");
 });
 
 test("speed: a subagent's response leaves the figure alone", async ($, on) => {
   await speedSession($, on, [SPEED_REPLY, { waitMs: 500, streamMs: 2_000, tokens: 400 }]);
   await speedStep($);
   await speedStep($, { agentId: "h1", model: "claude-haiku-5-5" });
-  expect((await band($, "terminal")).texts).toContain("68 t/s");
+  expect((await band($, "terminal")).texts).toContain("68 tok/s");
 });
 
 const SPEED_LANGUAGES = [
-  { lang: "fr_FR.UTF-8", pill: "68 t/s", card: "Dernière réponse : premier token après 1,5 s\nDernier message : 68 t/s en moyenne" },
-  { lang: "ru_RU.UTF-8", pill: "68 т/с", card: "Последний ответ: первый токен через 1,5 с\nПоследний промпт: в среднем 68 т/с" },
+  { lang: "fr_FR.UTF-8", pill: "68 tok/s", card: "Dernière réponse : premier token après 1,5 s\nDernier message : 68 tok/s en moyenne" },
+  { lang: "ru_RU.UTF-8", pill: "68 ток/с", card: "Последний ответ: первый токен через 1,5 с\nПоследний промпт: в среднем 68 ток/с" },
 ];
 
 for (const { lang, pill, card } of SPEED_LANGUAGES) {
@@ -1382,7 +1532,7 @@ for (const { lang, pill, card } of SPEED_LANGUAGES) {
 test("speed: hidden when the terminal is short of room", async ($, on) => {
   await speedSession($, on, [SPEED_REPLY]);
   await speedStep($);
-  expect((await band($, "terminal", 60)).texts).not.toContain("68 t/s");
+  expect((await band($, "terminal", 60)).texts).not.toContain("68 tok/s");
 });
 
 test("speed: back after a restart, gone after a clear", async ($, on) => {
@@ -1392,10 +1542,10 @@ test("speed: back after a restart, gone after a clear", async ($, on) => {
   await $.turn.complete({ answer: "ok" } as any);
   await $.session.start({ source: "resume", cwd: "/tmp" } as any);
   const desktop = await band($, "desktop");
-  expect(desktop.texts).toContain("68 t/s");
-  expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 2 s\nLast prompt: 68 t/s on average");
+  expect(desktop.texts).toContain("68 tok/s");
+  expect(await cardOf(desktop.ui, "speed")).toBe("Last response: first token after 2 s\nLast prompt: 68 tok/s on average");
   await ($ as any).session.end({ reason: "clear", sessionId: "session-1" } as any);
-  expect((await band($, "terminal")).texts).not.toContain("68 t/s");
+  expect((await band($, "terminal")).texts).not.toContain("68 tok/s");
 });
 
 test("desktop icons: the bolt is the speed's, the cache has a clock face", async ($, on) => {
