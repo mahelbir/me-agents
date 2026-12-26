@@ -15,7 +15,7 @@ A page in the user's browser shows your rows one at a time, each with an optiona
 
 ## Steps
 
-1. **Write** the rows to a JSON file in your temp folder, in the format under [table.json](#tablejson). Name the file after the task, such as `review.json`. Put everything the answers depend on into the table, because the chat stays quiet while it is open.
+1. **Write** the rows to a JSON file in your temp folder, in the format under [table.json](#tablejson). Name the file after the task, such as `review.json`. Put everything the answers depend on in the rows, because the chat stays quiet while the table is open.
 2. **Ask once.** Run this command in the background and keep its task ID.
    Use completion notifications if available (in Claude Code, `run_in_background`).
    If you cannot track and stop the command, use `ask <file> 0` instead and ask the user to reply after Save.
@@ -49,7 +49,6 @@ A page in the user's browser shows your rows one at a time, each with an optiona
 ```json
 {
   "title": "Server maintenance plan",
-  "description": "Findings from last night's backup check.",
   "language": "en",
   "columns": [
     { "id": "priority", "label": "Priority", "tones": { "High": "high", "Medium": "medium", "Low": "low" } },
@@ -63,7 +62,7 @@ A page in the user's browser shows your rows one at a time, each with an optiona
 }
 ```
 
-- `title` and `rows` are required. `description` is optional context shown under the title.
+- `title` and `rows` are required. Keep the title short.
 - `language` is the content's language code. It sets spell checking in the notes.
 - `columns` set the order and labels. A plain string is both id and label. `tones` maps exact cell values to `high`, `medium` or `low`, shown as red, yellow or green badges next to the row id.
 - `rows[].id` is short and unique, such as `1` or `A3`. `cells` holds text by column id. `backticks` show as code, and `**double asterisks**` show as bold.

@@ -17,7 +17,6 @@ const decisionIconPaths = {
 const svgNamespace = 'http://www.w3.org/2000/svg';
 
 const titleElement = document.getElementById('table-title');
-const descriptionElement = document.getElementById('table-description');
 const summaryElement = document.getElementById('decision-summary');
 const saveStatusElement = document.getElementById('save-status');
 const saveButtonElement = document.getElementById('save-button');
@@ -600,10 +599,6 @@ function renderSheet() {
   if (decisionTable.title) {
     document.title = decisionTable.title;
     titleElement.textContent = decisionTable.title;
-  }
-  if (decisionTable.description) {
-    descriptionElement.textContent = decisionTable.description;
-    descriptionElement.hidden = false;
   }
   pruneStoredTables();
   loadRowStates();
