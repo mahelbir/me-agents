@@ -6,7 +6,8 @@ and the project's own template are what buys that hour.
 ## 1. Bring the branch up to date
 
 `git fetch upstream`, then read what landed since the branch started. Someone may have solved it meanwhile: check the
-goal against the new code before anything else. With no PR open yet, rebase onto `upstream/<default branch>`.
+goal against the new code before anything else. With no PR open yet, rebase onto `upstream/<default branch>`. A
+[stacked part](#stacked-parts) stays on the PR below it instead.
 
 ## 2. Run the project's whole checklist, once
 
@@ -21,8 +22,23 @@ follow its style, each one building on its own. Link the issue in the PR body on
 that issue on every push.
 
 Read the final diff as the maintainer will: nothing unrelated, no private paths or names, no leftovers. When it is large
-for this project, offer the user to send it in parts, each useful alone. The next part opens after the one before it is
-merged.
+for this project, offer the user to send it in parts, each useful alone.
+
+### Stacked parts
+
+A part that builds on a PR of the user's that is still open. An approved PR can wait days for its merge, and the user would
+have to keep asking about the part behind it. So see whether the project takes stacked PRs:
+
+```
+gh api -X GET search/issues -f q='repo:O/R is:pr is:merged "stacked on" in:body' --jq '.items[] | "\(.number) \(.user.login)"'
+```
+
+- **It does:** build this part's branch on the head of the PR below it. A compare link between the two branches on the fork
+  then shows this part alone. Run step 2 on the result of merging the branch into `upstream/<default branch>`, because that
+  is what CI builds. Open the body the way those merged PRs do: the PR it is stacked on, which commits belong to this part,
+  their size, and the compare link.
+- **It does not:** go through steps 1 to 4 now, tell the user that it is ready and what it waits for, and open it after the
+  merge.
 
 ## 4. Write the body
 

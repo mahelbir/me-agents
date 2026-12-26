@@ -59,6 +59,9 @@ Where nothing can run in the background, run it with `--once` whenever the user 
 ## Finish
 
 - **Merged:** sync the fork, then tell the user when the change reaches a release. Offer to delete the branch in both
-  places and the worktree, and name them in the question. When the contribution was split, the next part starts at the
-  survey.
+  places and the worktree, and name them in the question. A [stacked part](pull-request.md#stacked-parts) that waited for
+  this merge opens now.
+- **Merged, with a PR of the user's stacked on it:** that PR still carries the merged commits and soon conflicts. In the
+  same turn, take them out with `git rebase --onto upstream/<default branch> <head of the merged PR> <branch>`, run the
+  checklist, and ask for the force-push. This is the one rebase an open PR gets, since it only removes what the project has.
 - **Closed without a merge:** read why, tell the user, and stop the watch unless another thread still needs it.

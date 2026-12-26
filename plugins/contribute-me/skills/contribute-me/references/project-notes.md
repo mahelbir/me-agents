@@ -46,6 +46,10 @@ After a yes:
      commit was kept or dropped on purpose;
    - **Install:** build, back up, install, check that it runs, and roll back;
    - **PR from this fork:** what is special about building a PR branch here;
+   - **Own use:** the commits that never go to the project and move onto every release, by their subject;
+   - **Standing yes:** whether finished work on `fork-me` may be pushed to the fork, and finished worktrees and branches
+     deleted after that, without asking each time. Ask for it in the offer, and say when the fork is public. PRs, issues
+     and comments stay out of it;
    - **Lessons:** the rule of the section above in two sentences, because this skill is also used without
      `/contribute-me`, then the lessons that fit no other part.
 4. **Check** every command in it that changes nothing outside the checkout, and rehearse taking a release in a throwaway
