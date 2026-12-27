@@ -151,6 +151,11 @@ Done when every item of the phase 2 row holds. Check it with the commands rather
 
 ## 3. Code
 
+For an upstream PR, touch as few files as a complete, well-tested change needs.
+If a broader change would be substantially better, ask before expanding.
+Briefly give both options' pros and cons and recommend one based on project
+conventions and established practice.
+
 This is the user's normal coding step, and they start it, usually with `/code-me`. Tell them the workspace is ready, with
 its folder, its branch and the link of the issue when there is one, and end the turn. On `fork-me`, unless it is for own
 use, add that the code has to work without the user's own features, except one they chose to send first.
@@ -195,8 +200,7 @@ Push first, check that it arrived, and only then delete. A worktree or a branch 
 is on a remote or merged, and `git status --short --ignored` in the worktree shows nothing that a build or an install would
 not bring back. A rebased or squashed copy has other hashes, so compare the changes: `git range-diff` or `git patch-id`.
 
-**Look back over the run**, whatever phase it stopped in. Read [references/project-notes.md](references/project-notes.md) and
-follow it when one of these is true:
-
-- something cost time that the next run could be spared, or the user corrected you;
-- the user keeps their own version of the project alive, and the fork has no `fork-me` skill.
+**Keeping a personal build?** When the user keeps their own build or branch,
+offer `fork-me` once, even during a PR. Skip it if it exists or they declined.
+Follow [project notes](references/project-notes.md) for the offer and for
+any correction or lesson that would save time next run.
