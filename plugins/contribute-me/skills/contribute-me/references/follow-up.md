@@ -64,4 +64,6 @@ Where nothing can run in the background, run it with `--once` whenever the user 
 - **Merged, with a PR of the user's stacked on it:** that PR still carries the merged commits and soon conflicts. In the
   same turn, take them out with `git rebase --onto upstream/<default branch> <head of the merged PR> <branch>`, run the
   checklist, and ask for the force-push. This is the one rebase an open PR gets, since it only removes what the project has.
-- **Closed without a merge:** read why, tell the user, and stop the watch unless another thread still needs it.
+- **Closed without a merge:** read why, tell the user, and stop the watch unless another thread still needs it. Offer
+  either to delete the PR branch (when `fork-me` already holds the commits or it is no longer needed) or to move it to
+  `archive/<name>` on the fork and delete the local copy and old PR branch.

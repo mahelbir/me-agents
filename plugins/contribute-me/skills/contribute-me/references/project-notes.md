@@ -40,7 +40,10 @@ After a yes:
    machine when a command needs them. These parts, each only if the project has it:
    - the description names the moments to use it: adding a feature of one's own, taking a new release, building and
      installing, and sending a PR from this fork;
-   - **Layout:** the branches, and that every line changed in an upstream file is a future conflict;
+   - **Layout:** the branches, that every line changed in an upstream file is a future conflict, and the remote branch
+     prefixes on `origin`: `feat/...`/`fix/...` for open PRs, `own/...` from the start for standalone own-use branches,
+     and `archive/...` for closed or declined PR branches kept for reference (kept on `origin` alone; delete the local
+     branch once pushed);
    - **Add a feature:** where new code goes, and which checks to run while the user is still trying it;
    - **Take a release:** how the commits move onto the new tag, what to do in a conflict, and how to prove that every
      commit was kept or dropped on purpose;
