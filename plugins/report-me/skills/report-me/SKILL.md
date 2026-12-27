@@ -125,14 +125,23 @@ Done when: the draft file exists, every template field is filled, and every rule
 
 ## 5. Approval gate
 
-Show the draft in the harness's own file pane or preview when it has one that can open the file. Otherwise open it in a plain text editor named in the command, since the file association for `.md` is often a heavy IDE: `open -e <file>` on macOS, `notepad <file>` on Windows, `xdg-open <file>` on Linux, which has no editor common to every desktop. Then tell the user, in short:
+For each draft and revision, choose one way to share the file.
+
+- If the user can open the file inside the app, **only link to it in chat**.
+  Let the user click the link. Never launch an external editor in this case.
+- Only if the app cannot open the file, give its path and open it externally.
+  Use `open -e <file>` on macOS or `notepad <file>` on Windows to avoid starting
+  a heavy IDE for a Markdown file. On Linux, use `xdg-open <file>`.
+
+Keep the approval request brief. Include the following details.
 
 - the target: a new issue on `O/R`, or a vote or a comment on #N with its link;
 - why the bug or the missing feature is theirs, and what you could not verify;
 - the near matches and their verdicts;
-- the draft path, and that they can edit the file directly.
+- the draft link or path and a note that they can edit the file directly.
 
-Then end the turn and wait. Approval is an explicit yes in chat for this draft. Any other reply is a revision: change the file, show it again, wait again.
+Then end the turn and wait. Approval is an explicit yes in chat for this draft.
+For any other reply, revise the file and repeat this step.
 
 Done when: the user said yes to the current file.
 
