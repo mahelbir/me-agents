@@ -106,7 +106,7 @@ In every mode, only these go to the user:
 
 - a new environment variable (see section 6);
 - a push, PR, issue, comment or release;
-- an irreversible step, a deletion or a step that affects security;
+- an irreversible step, a deletion or a step that affects security, except for the pre-approved cleanup in section 9;
 - a plan so broken that every path is a guess.
 
 Beyond these, the user gets at most a one-line progress note. When the report names a decision, say truly who made
@@ -166,11 +166,25 @@ it: never pass your decision off as the user's.
   push never happens without asking.
 - If main moved during the job, a fast-forward is not possible: move the branch onto main (`git rebase main`), rerun
   the whole test suite, then fast-forward. If a conflict comes up, stop the rebase and ask the user.
-- When the job is done, ask the user whether to delete the worktree and the branches. Deleting needs approval. In the
-  question, list the worktree's files git does not track with `git status --short --ignored`, and show apart the ones
-  beyond what you copied from the main folder: they go when the worktree goes.
-- If `git worktree remove` refuses because of files, do not use `--force` and delete no file to make it pass. Show the
-  files behind the refusal and ask the user.
+
+### Cleanup after merge
+
+In every mode, the user pre-approves removing the local branches and worktrees created for this job.
+Once all the work is on `main`, clean up without asking.
+
+1. Verify each branch tip and worktree HEAD with `git merge-base --is-ancestor <tip> main`.
+   Commit grouping can change commit IDs. Accept the original tip only if it still equals the recorded
+   `<branch-end>`, the grouped tip passes the ancestry check and both tips have identical Git trees.
+2. Check each worktree with `git status --short --ignored`.
+   Keep any worktree with staged or unstaged changes. Inspect untracked and ignored files, including
+   directory contents. Only unchanged copies from the main folder and reproducible outputs may remain.
+3. From the main checkout, remove the worktrees, then delete the branches with `git branch -d`.
+   Use `git branch -D` only for the verified original branch if it still points to `<branch-end>` after grouping.
+   Never force worktree removal or delete files to make it pass.
+
+If you cannot verify the merge, keep everything.
+If a worktree has unsaved work or removal fails, keep it and its branch.
+Report what remains and why without asking for cleanup approval.
 
 ## 10. Report
 

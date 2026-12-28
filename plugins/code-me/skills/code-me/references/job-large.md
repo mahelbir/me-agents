@@ -102,5 +102,5 @@ round.
 2. Hand all of review-me's findings to **one** fix agent. Do not open an agent per finding.
 3. Check briefly yourself by summing up your decisions, or, after a large fix, run one thorough re-review.
 4. Group the commits ([commit-grouping.md](commit-grouping.md)), run the whole test suite on the grouped head, and merge
-   into main.
+   into main. Follow the cleanup rules in section 9 of [code-me](../SKILL.md#cleanup-after-merge).
 5. Carry every `Decision:` line from the log into the report, with who made it.
