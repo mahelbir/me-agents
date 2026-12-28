@@ -13,8 +13,12 @@ Small job finishes in the main chat, directly. A branch, a worktree and a subage
 where the job has truly grown. Research goes to a subagent at every size. Every tool has a cost: a branch needs a
 merge, a subagent that writes code reads the project from scratch, a log file needs upkeep.
 
-The text after `/code-me` is free: the job's description and, optionally, a mode (`auto`, `balanced` or `ask`, in any
-wording) and a model or an effort for the subagents and the review. Without a mode, **auto** applies.
+The text after `/code-me` can include the job description, a mode (`auto`, `balanced` or `ask`, in any wording)
+and model or effort preferences. Without a mode, **auto** applies.
+
+Resolve model and effort separately for each role (researcher, implementer, task reviewer, final reviewer).
+Apply each preference only to the roles the user specifies. Keep each role's existing defaults for any setting
+the user leaves open. A preference for the whole job applies across roles.
 
 ## 1. Preparation
 
@@ -33,7 +37,7 @@ I write the code, review-me runs at the end."
 | --- | --- | --- | --- | --- | --- |
 | **Small** | A question, one file or a few files in one area, a job a few commands finish | None: work on the current branch | Main chat | One question, only for a truly unclear point | The tests, and one look at the diff yourself |
 | **Medium** | It has several parts, but they are done in order; nothing needs to run at the same time | One branch in the main folder | Main chat | grill-me | review-me at the end of the job |
-| **Large** | Parts that are independent and can be done at the same time; a long job | Worktree | Subagents; the main chat orchestrates | grill-me | One reviewer per task, review-me at the end |
+| **Large** | Parts that are independent and can be done at the same time; a long job | Worktree | Subagents; the main chat orchestrates | grill-me | One task reviewer per task, then one final reviewer via review-me |
 
 - When unsure, pick the smaller size. If the job grows, step the size up and say so in one line.
 - **A Small job** has no branch, worktree or log file; the main chat writes the code. A subagent opens only for
@@ -146,9 +150,15 @@ it: never pass your decision off as the user's.
 ## 8. Review
 
 - **Small:** the tests pass and you look at the diff yourself.
-- **Medium and Large:** at the end of the job, start the `review-me` skill yourself. Put the target, the user's mode
-  and any model or effort the user named in its argument. A Large job also passes `deep` and has one reviewer per task
-  (see the reference).
+- For a **Large** job, assign one fresh **task reviewer** when a task ends. That reviewer checks all of the task's
+  commits together. A follow-up review of its fixes uses the same role.
+- For **Medium and Large** jobs, start `review-me` yourself once all tasks and their fix rounds finish.
+  Use one **final reviewer** for the whole job. Pass the target, the user's mode and only the model and effort
+  that apply to the final reviewer.
+  For a Large job, also pass `deep`.
+- A review request without a named stage applies to the final reviewer. For example, “run a deep review with
+  Neon xhigh” selects Neon xhigh for the final reviewer alone. “Use Neon xhigh for all reviews” selects it for
+  both reviewer roles. Neither request changes the researcher or implementer.
 - A finding that suggests deleting a feature the user asked for because it "is unused" is **Not needed**. If the
   feature does not work, it is made to work.
 - "Not needed" findings from task reviews only go into the log; the user is not told mid-job. At the end of the job

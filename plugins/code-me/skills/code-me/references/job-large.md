@@ -67,7 +67,9 @@ round.
 - When a task ends, write the review package with `subagent-driven-development/scripts/review-package`:
   `git log --oneline`, `git diff --stat` and `git diff -U10`. All of them run between the BASE before the task and
   HEAD (never `HEAD~1`).
-- A fresh reviewer agent reads the brief, the report and the package. It returns two verdicts: fit to the request and
+- Assign one fresh **task reviewer** per task. Use [section 8](../SKILL.md#8-review) to decide which preferences
+  apply to this role before using the base pattern's model and effort defaults.
+  The reviewer reads the brief, report and package, then gives separate verdicts on fit to the request and
   quality. It gives every finding with a file and a line.
 - Label the findings: **Fix**, **Optional**, **Not needed**. Between the last two, the question "does the project get
   deeper, or only bigger?" decides.
@@ -99,8 +101,8 @@ round.
 
 ## End of the job
 
-1. Start the `review-me` skill yourself; put the branch, `deep`, the user's mode and any model or effort the user named
-   in its argument. Pass the list of deferred small findings as a note.
+1. Start `review-me` once for the whole branch. Pass `deep`, the user's mode and the **final reviewer** preferences
+   from [section 8](../SKILL.md#8-review). Pass the list of deferred small findings as a note.
 2. Hand all of review-me's findings to **one** fix agent. Do not open an agent per finding.
 3. Check briefly yourself by summing up your decisions, or, after a large fix, run one thorough re-review.
 4. Run the full suite on the final branch, then follow [section 9](../SKILL.md#9-commit-and-merge) for merge and cleanup.
