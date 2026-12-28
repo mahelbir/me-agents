@@ -158,14 +158,18 @@ it: never pass your decision off as the user's.
 
 - **Small:** commit to the current branch. Add files one by one by name, never `git add .`. Commit once the user
   approves.
-- **Medium and Large:** commit as often as you like on the branch. At the end of the job, group the commits by topic in
-  the style of the repo's history: each topic gets its own commit, no needless commits, and no single file stands as a
-  commit of its own but joins the topic it belongs to. For the recipe, read
-  [references/commit-grouping.md](references/commit-grouping.md).
-- Once the tests and review-me come back clean, move main to the grouped branch yourself with a **fast-forward**. A
-  push never happens without asking.
-- If main moved during the job, a fast-forward is not possible: move the branch onto main (`git rebase main`), rerun
-  the whole test suite, then fast-forward. If a conflict comes up, stop the rebase and ask the user.
+- **Medium and Large:** commit on the job branch as each small, coherent change passes its relevant tests.
+  Follow the repo's commit style. Each commit should work without later commits.
+  Add review fixes as new commits. Preserve the original commits and their IDs through the merge.
+
+Once the full test suite and review-me pass, merge the tested commit into `main` yourself.
+Always ask before pushing.
+
+1. On `main`, use `git merge --ff-only <tested-tip>`.
+2. Only if the histories diverged, start a merge on a clean `main` with
+   `git merge --no-ff --no-commit <tested-tip>`. Run the full suite on the combined changes before committing the merge.
+   On conflict, abort the merge and ask the user. If tests fail, abort the merge and fix the job on its branch
+   before retrying.
 
 ### Cleanup after merge
 
@@ -173,14 +177,11 @@ In every mode, the user pre-approves removing the local branches and worktrees c
 Once all the work is on `main`, clean up without asking.
 
 1. Verify each branch tip and worktree HEAD with `git merge-base --is-ancestor <tip> main`.
-   Commit grouping can change commit IDs. Accept the original tip only if it still equals the recorded
-   `<branch-end>`, the grouped tip passes the ancestry check and both tips have identical Git trees.
 2. Check each worktree with `git status --short --ignored`.
    Keep any worktree with staged or unstaged changes. Inspect untracked and ignored files, including
    directory contents. Only unchanged copies from the main folder and reproducible outputs may remain.
 3. From the main checkout, remove the worktrees, then delete the branches with `git branch -d`.
-   Use `git branch -D` only for the verified original branch if it still points to `<branch-end>` after grouping.
-   Never force worktree removal or delete files to make it pass.
+   Never force removal of a worktree or branch or delete files to make it pass.
 
 If you cannot verify the merge, keep everything.
 If a worktree has unsaved work or removal fails, keep it and its branch.

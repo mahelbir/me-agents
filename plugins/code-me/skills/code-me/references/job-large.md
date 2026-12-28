@@ -33,7 +33,7 @@ Write a brief file in the scratchpad for every task. The subagent does not see t
 - the file boundary;
 - the project docs to read and the skills to load;
 - the test rules in SKILL.md section 7, the test commands and the project's known pitfalls;
-- the git rule: a parallel agent runs no git, a single sequential agent makes its own commit;
+- the git rule: parallel agents run no git, a sequential agent follows the commit rules in section 9 of SKILL.md;
 - the report contract (below).
 
 A brief never dictates a tool against the user's tool rules. For example, leave web reading to the user's site access
@@ -58,7 +58,9 @@ round.
 
 - When parallel agents share one worktree, they run no git. You check each agent's diff and commit, adding files one
   by one by name. This prevents `index.lock` races and one agent's files slipping into another's commit.
-- Once no parallel agent is left, a sequential agent may make its own commit.
+- For separate worktrees, commit each completed change on its branch and merge those branches into the job branch
+  before final review. Preserve the task commits.
+- Once no parallel agent is left, a sequential agent may make its own commits.
 
 ## Task review and fix round
 
@@ -101,6 +103,5 @@ round.
    in its argument. Pass the list of deferred small findings as a note.
 2. Hand all of review-me's findings to **one** fix agent. Do not open an agent per finding.
 3. Check briefly yourself by summing up your decisions, or, after a large fix, run one thorough re-review.
-4. Group the commits ([commit-grouping.md](commit-grouping.md)), run the whole test suite on the grouped head, and merge
-   into main. Follow the cleanup rules in section 9 of [code-me](../SKILL.md#cleanup-after-merge).
+4. Run the full suite on the final branch, then follow [section 9](../SKILL.md#9-commit-and-merge) for merge and cleanup.
 5. Carry every `Decision:` line from the log into the report, with who made it.
