@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const setupPath = fileURLToPath(new URL('../../setup.mjs', import.meta.url));
 const isWindows = process.platform === 'win32';
+const impeccableLauncher = '.cc-switch/skills/impeccable/scripts/impeccable';
 
 function createMachine(testContext, commands = []) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'settings-test-')));
@@ -84,7 +85,8 @@ if (app === 'agent-reach' || app === 'git') {
 }
 
 test('no options run the full setup using prompt defaults without a terminal', (testContext) => {
-  const { home, repo, runPlugins, readFile } = createPluginMachine(testContext, ['agent-reach']);
+  const { home, repo, runPlugins, readFile, putFile } = createPluginMachine(testContext, ['agent-reach']);
+  if (!isWindows) putFile(impeccableLauncher, '', { mode: 0o600 });
   const setupRun = runPlugins();
   assert.equal(setupRun.status, 0, setupRun.stderr);
   assert.match(setupRun.stdout, /Install missing plugins .*yes \(no terminal\)/);
@@ -92,6 +94,7 @@ test('no options run the full setup using prompt defaults without a terminal', (
   assert.equal(JSON.parse(readFile('config/opencode/opencode.json')).compaction.auto, true);
   assert.match(readFile('calls'), /^agent-reach doctor$/m);
   assert.match(readFile('calls'), /^claude install /m);
+  if (!isWindows) assert.equal(statSync(join(home, impeccableLauncher)).mode & 0o777, 0o700);
 });
 
 test('bare actions use their defaults, explicit no skips and invalid arguments fail before setup', (testContext) => {
@@ -118,6 +121,31 @@ test('bare actions use their defaults, explicit no skips and invalid arguments f
   assert.match(readFile('calls'), /^agent-reach doctor$/m);
   assert.doesNotMatch(readFile('calls'), /^(git|claude|agy|codex) /m);
   assert.equal(JSON.parse(readFile('config/opencode/opencode.json')).plugins, undefined);
+});
+
+test('Impeccable setup restores only the launcher owner execute bit', { skip: isWindows }, (testContext) => {
+  const { home, putFile, runSetup } = createMachine(testContext);
+  const launcherMode = () => statSync(join(home, impeccableLauncher)).mode & 0o777;
+  putFile(impeccableLauncher, '', { mode: 0o640 });
+  const originalMode = launcherMode();
+  assert.equal(runSetup('--impeccable', 'no').status, 0);
+  assert.equal(launcherMode(), originalMode);
+  const repair = runSetup('--impeccable');
+  assert.equal(repair.status, 0, repair.stderr);
+  assert.equal(launcherMode(), originalMode | 0o100);
+  assert.equal(runSetup('--impeccable').stdout, '');
+});
+
+test('Impeccable setup skips missing launchers and symbolic links', { skip: isWindows }, (testContext) => {
+  const { home, putFile, runSetup } = createMachine(testContext);
+  assert.equal(runSetup('--impeccable').status, 0);
+  const launcherPath = join(home, impeccableLauncher);
+  assert.equal(existsSync(launcherPath), false);
+  putFile('other', '', { mode: 0o600 });
+  mkdirSync(dirname(launcherPath), { recursive: true });
+  symlinkSync(join(home, 'other'), launcherPath);
+  assert.equal(runSetup('--impeccable').status, 0);
+  assert.equal(statSync(launcherPath).mode & 0o777, 0o600);
 });
 
 test('retired plugins run independently of installations and updates', (testContext) => {

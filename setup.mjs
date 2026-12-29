@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Agents: to use this script, run `node setup.mjs --help` instead of reading this file.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -201,6 +201,7 @@ const answerOptions = {
   'missing-tools': 'Install missing tools.',
   'repo-hooks': 'Enable Git hooks for this repository on macOS.',
   links: 'Link kit/ and missing commands bundled with desktop apps.',
+  impeccable: 'Restore owner execute permission on the Impeccable launcher in CC Switch.',
   'agent-reach': 'Link the Agent Reach skill and sync channels, removing unlisted channels.',
 };
 const optionDefaults = new Map(Object.keys(answerOptions).map((name) => [name, name === 'repo-hooks' ? 'no' : 'yes']));
@@ -590,6 +591,19 @@ function runAgentReach(agentReachArgs) {
 
 function formatAgentReachError(agentReachReply) {
   return agentReachReply.error?.message ? `: ${agentReachReply.error.message}` : '';
+}
+
+async function restoreImpeccablePermission() {
+  const launcherPath = join(ccSwitchSkillsPath, 'impeccable', 'scripts', 'impeccable');
+  try {
+    const launcher = lstatSync(launcherPath, { throwIfNoEntry: false });
+    if (!launcher?.isFile() || (launcher.mode & 0o100)) return;
+    if (!(await askYesNo(`Allow the owner to run ${launcherPath}?`, 'impeccable'))) return;
+    chmodSync(launcherPath, launcher.mode | 0o100);
+    printStatus('update', launcherPath);
+  } catch (permissionError) {
+    reportInstallFailure(permissionError.message);
+  }
 }
 
 function linkAgentReachSkill() {
@@ -1179,6 +1193,7 @@ if (shouldRun('missing-tools')) {
   for (const tool of tools) noteToolSkills(tool);
   if (declinedToolCommands.length > 0) setupNotes.push(`Rerun this script to install the skipped tools (${declinedToolCommands.join(', ')}).`);
 }
+if (!isWindows && shouldRun('impeccable')) await restoreImpeccablePermission();
 if (shouldRun('agent-reach') && hasCommand('agent-reach')) {
   linkAgentReachSkill();
   syncAgentReachChannels();
