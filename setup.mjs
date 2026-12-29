@@ -7,22 +7,44 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { readCodexSettings } from './kit/codex/settings.mjs';
 
 const isWindows = process.platform === 'win32';
 const homePath = homedir();
 const repoPath = dirname(fileURLToPath(import.meta.url));
 const repoKitPath = join(repoPath, 'kit');
+const codexConfigPath = join(process.env.CODEX_HOME ?? join(homePath, '.codex'), 'config.toml');
+const opencodeConfigPath = join(process.env.XDG_CONFIG_HOME || join(homePath, '.config'), 'opencode');
 const settingsTemplates = [
   {
-    templatePath: join(repoKitPath, 'claude', 'settings.json'),
-    settingsPath: join(homePath, '.claude', 'settings.json'),
-    answerOptionName: 'claude-settings',
+    name: 'claude',
     appCommand: 'claude',
+    files: [{ templateName: 'settings.json', settingsPath: join(homePath, '.claude', 'settings.json') }],
   },
   {
-    templatePath: join(repoKitPath, 'cc-switch', 'settings.json'),
-    settingsPath: join(homePath, '.cc-switch', 'settings.json'),
-    answerOptionName: 'cc-switch-settings',
+    name: 'codex',
+    appCommand: 'codex',
+    files: [{ templateName: 'settings.json', settingsPath: codexConfigPath, readSettings: readCodexSettings }],
+  },
+  {
+    name: 'antigravity',
+    appCommand: 'agy',
+    files: [
+      { templateName: 'config.json', settingsPath: join(homePath, '.gemini', 'config', 'config.json') },
+      { templateName: 'settings.json', settingsPath: join(homePath, '.gemini', 'antigravity-cli', 'settings.json') },
+    ],
+  },
+  {
+    name: 'opencode',
+    appCommand: 'opencode',
+    files: [
+      { templateName: 'opencode.json', settingsPath: join(opencodeConfigPath, 'opencode.json') },
+      { templateName: 'cli.json', settingsPath: join(opencodeConfigPath, 'cli.json') },
+    ],
+  },
+  {
+    name: 'cc-switch',
+    files: [{ templateName: 'settings.json', settingsPath: join(homePath, '.cc-switch', 'settings.json') }],
     ownerProcessName: 'cc-switch',
     ownerAppName: 'CC Switch',
     confirmQuestion: 'Apply the CC Switch settings from kit/cc-switch/settings.json?',
@@ -33,8 +55,7 @@ const ccSwitchSkillsPath = join(homePath, '.cc-switch', 'skills');
 const agySkillsPath = join(homePath, '.gemini', 'config', 'skills');
 const agyPluginsPath = join(homePath, '.gemini', 'config', 'plugins');
 const t3AgyProfilesPath = join(homePath, '.t3', 'userdata', 'providers', 'antigravity');
-const opencodePluginsPath = join(homePath, '.config', 'opencode', 'plugins');
-const codexConfigPath = join(process.env.CODEX_HOME ?? join(homePath, '.codex'), 'config.toml');
+const opencodePluginsPath = join(opencodeConfigPath, 'plugins');
 const userBinPath = join(homePath, '.local', 'bin');
 const bundledCommands = [
   { commandName: 'codex', commandPath: '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex' },
@@ -249,11 +270,12 @@ const desktopApps = [
   { appName: 'CodexBar', appUrl: 'https://github.com/steipete/CodexBar/releases', platforms: ['darwin'] },
 ];
 const answerOptions = [
-  { answerOptionName: 'cc-switch-settings', answerOptionHelp: 'Apply CC Switch settings from kit/cc-switch/settings.json.' },
-  {
-    answerOptionName: 'claude-settings',
-    answerOptionHelp: 'Overwrite differing values in ~/.claude/settings.json with template values. Use "no" to add only missing settings.',
-  },
+  ...settingsTemplates.map(({ name, confirmQuestion }) => ({
+    answerOptionName: `${name}-settings`,
+    answerOptionHelp: confirmQuestion
+      ? 'Apply CC Switch settings from kit/cc-switch/settings.json.'
+      : `Apply settings from kit/${name}/. Use "no" to add only missing settings.`,
+  })),
   { answerOptionName: 'installed-plugins', answerOptionHelp: 'Update installed plugins.' },
   { answerOptionName: 'missing-plugins', answerOptionHelp: 'Install missing plugins.' },
   { answerOptionName: 'missing-tools', answerOptionHelp: 'Install missing tools.' },
@@ -932,58 +954,74 @@ async function askYesNo(questionText, answerOptionName, isYesDefault = true) {
   }
 }
 
-function listChangedSettingKeys(currentSettings, templateSettings, settingKeyPrefix = '') {
+function listSettingChanges(currentSettings, templateSettings, settingKeyPrefix = '') {
   return Object.entries(templateSettings).flatMap(([settingKey, templateValue]) => {
-    const settingKeyPath = `${settingKeyPrefix}${settingKey}`;
+    const keyPath = `${settingKeyPrefix}${settingKey}`;
     const currentValue = currentSettings[settingKey];
-    if (isPlainObject(templateValue) && isPlainObject(currentValue)) return listChangedSettingKeys(currentValue, templateValue, `${settingKeyPath}.`);
-    return currentValue !== undefined && !isDeepStrictEqual(currentValue, templateValue) ? [settingKeyPath] : [];
+    if (isPlainObject(templateValue) && (currentValue === undefined || isPlainObject(currentValue))) {
+      return listSettingChanges(currentValue ?? {}, templateValue, `${keyPath}.`);
+    }
+    if (isDeepStrictEqual(currentValue, templateValue)) return [];
+    return [{ keyPath, value: templateValue, isMissing: currentValue === undefined }];
   });
 }
 
-async function applySettingsTemplate({ templatePath, settingsPath, answerOptionName, appCommand, ownerProcessName, ownerAppName, confirmQuestion }) {
-  if (appCommand && !isAppPresent(appCommand, settingsPath)) return;
+function readJsonSettings(settingsPath, templateSettings) {
+  const settings = existsSync(settingsPath) ? readJsonFile(settingsPath) : {};
+  if (!isPlainObject(settings)) throw new Error('Expected a JSON object.');
+  return {
+    settings,
+    write({ overwrite }) {
+      const mergedSettings = overwrite ? mergeSettings(settings, templateSettings) : mergeSettings(templateSettings, settings);
+      mkdirSync(dirname(settingsPath), { recursive: true });
+      writeFileSync(settingsPath, `${JSON.stringify(mergedSettings, null, 2)}\n`, { mode: 0o600 });
+    },
+  };
+}
+
+async function applySettingsTemplate({ name, files, appCommand, ownerProcessName, ownerAppName, confirmQuestion }) {
+  if (appCommand && !isAppPresent(appCommand, `${name} settings`)) return;
+  const plans = [];
+  const answerOptionName = `${name}-settings`;
   try {
-    const { platformSettings = {}, ...sharedSettings } = readJsonFile(templatePath);
-    const templateSettings = mergeSettings(sharedSettings, platformSettings[process.platform] ?? {});
-    const currentSettings = existsSync(settingsPath) ? readJsonFile(settingsPath) : {};
-    const mergedSettings = mergeSettings(currentSettings, templateSettings);
-    if (isDeepStrictEqual(mergedSettings, currentSettings)) {
-      printStatus('ok', settingsPath);
-      return;
+    for (const { templateName, settingsPath, readSettings = readJsonSettings } of files) {
+      const { platformSettings = {}, ...sharedSettings } = readJsonFile(join(repoKitPath, name, templateName));
+      const templateSettings = mergeSettings(sharedSettings, platformSettings[process.platform] ?? {});
+      const { settings, write } = await readSettings(settingsPath, templateSettings);
+      const changes = listSettingChanges(settings, templateSettings);
+      if (changes.length === 0) printStatus('ok', settingsPath);
+      else plans.push({ settingsPath, changes, write });
     }
+    if (!plans.length) return;
     if (ownerProcessName && isProcessRunning(ownerProcessName)) {
-      setupNotes.push(`Could not update ${settingsPath} while ${ownerAppName} is running. Close the app and rerun this script.`);
+      setupNotes.push(`Close ${ownerAppName} and rerun this script to update its settings.`);
       return;
     }
-    const changedSettingKeys = listChangedSettingKeys(currentSettings, templateSettings);
-    const changedSettingsText = changedSettingKeys.length > 0 ? ` This will change ${changedSettingKeys.join(', ')}.` : '';
-    let settingsToWrite = mergedSettings;
-    if (confirmQuestion) {
-      if (!(await askYesNo(`${confirmQuestion}${changedSettingsText}`, answerOptionName))) {
-        printStatus('skip', settingsPath);
-        return;
+    const replacements = plans.flatMap(({ settingsPath, changes }) => {
+      const changedKeys = changes.filter(({ isMissing }) => !isMissing).map(({ keyPath }) => keyPath);
+      return changedKeys.length ? [`${settingsPath} (${changedKeys.join(', ')})`] : [];
+    });
+    const question = confirmQuestion
+      ? `${confirmQuestion}${replacements.length ? ` This will change ${replacements.join(', ')}.` : ''}`
+      : `Replace existing settings in ${replacements.join(', ')} with the template values?`;
+    const overwrite = (!confirmQuestion && !replacements.length) || (await askYesNo(question, answerOptionName));
+    for (const { settingsPath, changes, write } of plans) {
+      const approvedChanges = changes.filter(({ isMissing }) => overwrite || (!confirmQuestion && isMissing));
+      if (!approvedChanges.length) {
+        printStatus(confirmQuestion ? 'skip' : 'keep', settingsPath);
+        continue;
       }
-    } else if (
-      changedSettingKeys.length > 0 &&
-      !(await askYesNo(`Replace ${changedSettingKeys.join(', ')} in ${settingsPath} with the template values?`, answerOptionName))
-    ) {
-      settingsToWrite = mergeSettings(mergedSettings, currentSettings);
-      if (isDeepStrictEqual(settingsToWrite, currentSettings)) {
-        printStatus('keep', settingsPath);
-        return;
-      }
+      await write({ changes: approvedChanges, overwrite });
+      printStatus('update', settingsPath);
     }
-    mkdirSync(dirname(settingsPath), { recursive: true });
-    writeFileSync(settingsPath, `${JSON.stringify(settingsToWrite, null, 2)}\n`);
-    printStatus('update', settingsPath);
   } catch (settingsError) {
-    reportInstallFailure(`${settingsPath}: ${settingsError.message}`);
+    reportInstallFailure(`${name} settings: ${settingsError instanceof SyntaxError ? 'Invalid JSON. Check the settings files.' : settingsError.message}`);
   }
 }
 
 function formatHelpText() {
   const helpRows = [
+    ['--settings-only', 'Apply settings templates without installing tools, plugins or Git hooks.'],
     ...answerOptions.map(({ answerOptionName, answerOptionHelp }) => [`--${answerOptionName} ${answerOptionValues.join('|')}`, answerOptionHelp]),
     ['-h, --help', 'Show this help.'],
   ];
@@ -1012,6 +1050,7 @@ function readCommandOptions() {
     const { values: parsedOptions } = parseArgs({
       options: {
         help: { type: 'boolean', short: 'h' },
+        'settings-only': { type: 'boolean' },
         ...Object.fromEntries(answerOptions.map(({ answerOptionName }) => [answerOptionName, { type: 'string' }])),
       },
     });
@@ -1034,14 +1073,19 @@ if (commandOptions.help) {
   process.exit(0);
 }
 
-createLink(agentsKitPath, repoKitPath);
-await enableRepoHooks();
-
-refreshPath();
-for (const { commandName, commandPath } of bundledCommands) {
-  if (!hasCommand(commandName) && existsSync(commandPath)) createLink(join(userBinPath, commandName), commandPath);
+if (!commandOptions['settings-only']) {
+  createLink(agentsKitPath, repoKitPath);
+  await enableRepoHooks();
+  refreshPath();
+  for (const { commandName, commandPath } of bundledCommands) {
+    if (!hasCommand(commandName) && existsSync(commandPath)) createLink(join(userBinPath, commandName), commandPath);
+  }
 }
 for (const settingsTemplate of settingsTemplates) await applySettingsTemplate(settingsTemplate);
+if (commandOptions['settings-only']) {
+  for (const setupNote of setupNotes) printStatus('manual', setupNote);
+  process.exit(installFailureCount > 0 ? 1 : 0);
+}
 const tools = [...baseTools, ...(isAppPresent('claude', 'LSP tools') ? lspServers : []), ...agentTools];
 const installableToolCommands = listInstallableToolCommands(tools);
 const isToolInstallApproved =

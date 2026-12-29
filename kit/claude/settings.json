@@ -17,7 +17,10 @@
   "modelSettings": {
     "opus": {
       "effortLevel": "xhigh",
-      "autoCompactWindow": 700000
+      "autoCompactWindow": 800000
+    },
+    "fable": {
+      "autoCompactWindow": 800000
     }
   },
   "awaySummaryEnabled": false,
@@ -32,14 +35,6 @@
     "cc-plugin-agents-md@builtin": {
       "options": {
         "instructionFiles": "claude-md-and-agents-md"
-      }
-    },
-    "token-weather-usage@me-agents": {
-      "options": {
-        "codexbarProvider": "auto",
-        "goPill": true,
-        "language": "en",
-        "workWeek": false
       }
     },
     "typescript-native-lsp@typescript-native-lsp": {

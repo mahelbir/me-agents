@@ -1,0 +1,28 @@
+{
+  "model": "gpt-6.3-astra",
+  "model_reasoning_effort": "high",
+  "model_context_window": 872000,
+  "model_auto_compact_token_limit": 784800,
+  "service_tier": "default",
+  "project_doc_fallback_filenames": ["CLAUDE.md", "AGENTS.local.md", "CLAUDE.local.md"],
+  "features": {
+    "memories": false
+  },
+  "feedback": {
+    "enabled": false
+  },
+  "desktop": {
+    "appearanceTheme": "dark",
+    "external-agent-import-sync-enabled": false,
+    "ambient-suggestions-enabled": false,
+    "git-branch-prefix": "pri/",
+    "open-link-in-target-preference": "external-browser"
+  },
+  "platformSettings": {
+    "darwin": {
+      "desktop": {
+        "mac-menu-bar-enabled": false
+      }
+    }
+  }
+}

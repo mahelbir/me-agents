@@ -1,0 +1,18 @@
+{
+  "compaction": {
+    "auto": true
+  },
+  "experimental": {
+    "home_memory": false,
+    "idle_compaction": false
+  },
+  "providers": {
+    "anthropic": {
+      "settings": {
+        "cache": {
+          "ttl": "1h"
+        }
+      }
+    }
+  }
+}

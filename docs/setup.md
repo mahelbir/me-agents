@@ -2,14 +2,25 @@
 
 `setup.mjs` sets up a machine on any OS and stays safe to rerun.
 
+## Sync preferences
+
+Run `node setup.mjs --settings-only` after pulling changes on another machine.
+Settings flow from `kit/` to installed apps. Removing a key from a template leaves its local value intact.
+
+- Answer once per app to replace existing values. Answering no still adds missing values.
+  CC Switch is the exception. Answering no skips its entire template.
+- Codex reads and writes the user layer of `config.toml` through its app server.
+  Its JSON template lists only the keys to update, so local tables and comments survive.
+
 ## What goes where
 
 - A tool, marketplace or plugin goes into its list in the script, a plugin into the list of each app it runs in.
 - This repository's own plugins need no list entry: the script finds the ones with hooks, mods included, from their
   folders and manifests.
 - A plugin with only a skill reaches the user through CC Switch instead.
-- An app setting or plugin option goes into that app's settings template in `kit/`. A template holds nothing
-  machine-specific, and a value that only one OS accepts goes into its `platformSettings`.
+- In each app's template in `kit/`, include only settings you want to sync across devices, even if they match the
+  app's defaults. Put OS-specific values in `platformSettings`. Leave out credentials, server definitions, trusted
+  workspaces, permissions and local paths.
 
 ## Rules for a change
 
