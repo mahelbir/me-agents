@@ -2,19 +2,27 @@
 
 `setup.mjs` sets up a machine on any OS and stays safe to rerun.
 
+## Choose what to run
+
+Run `node setup.mjs` for the full setup with prompts.
+With arguments, setup runs only the actions you name.
+Each option accepts `yes` to run or `no` to skip.
+Omitting the value uses the prompt default, `yes` for every option except `--repo-hooks`.
+Run `node setup.mjs --help` for the full list.
+
+- `node setup.mjs --opencode-settings` applies only OpenCode preferences.
+- `node setup.mjs --missing-plugins --installed-plugins` installs and updates plugins across installed apps.
+- `node setup.mjs --links` links the kit and missing desktop commands.
+- `node setup.mjs --agent-reach` links the skill and syncs channels, including removal of unlisted channels.
+
 ## Sync preferences
 
-Run `node setup.mjs --settings-only` after pulling changes on another machine.
 Settings flow from `kit/` to installed apps. Removing a key from a template leaves its local value intact.
 
-- Answer once per app to replace existing values. Answering no still adds missing values.
-  CC Switch is the exception. Answering no skips its entire template.
+- In full setup, declining to replace settings still adds missing values, except for CC Switch.
+  An explicit `no` on the command line skips the entire app template.
 - Codex reads and writes the user layer of `config.toml` through its app server.
   Its JSON template lists only the keys to update, so local tables and comments survive.
-- Restart OpenCode after syncing [its settings](../kit/opencode/opencode.json).
-  OpenCode downloads [opencode-plugin-bridge](https://github.com/tinesoft/opencode-plugin-bridge)
-  and loads only the skills from enabled Claude Code plugins.
-  Leave those skills off in CC Switch for OpenCode.
 
 ## What goes where
 
@@ -46,5 +54,8 @@ Settings flow from `kit/` to installed apps. Removing a key from a template leav
   For local updates, setup reads the version from the root `plugin.json`, then the Codex manifest, then the Claude
   manifest, using the first file it finds.
 - OpenCode loads local plugins from links into this checkout. Keep the checkout in place.
+- Restart OpenCode after plugin setup to load [opencode-plugin-bridge](https://github.com/tinesoft/opencode-plugin-bridge)
+  at the version pinned in `setup.mjs`. It loads only skills from enabled Claude Code plugins.
+  Leave those skills off in CC Switch for OpenCode.
 - T3 Code's Antigravity profiles load no plugin of the user's, so the ones from this repository are linked into them.
 - A command that a desktop app ships inside itself is linked to `~/.local/bin`, so it updates with its app.

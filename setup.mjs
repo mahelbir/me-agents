@@ -111,6 +111,7 @@ const agentTools = [
     prerequisiteNames: { any: ['python'] },
     failureHint: 'install Python 3.10 or later manually',
     setupCommands: [['agent-reach', 'setup']],
+    setupOption: 'agent-reach',
     setupEnv: agentReachEnv,
   },
   {
@@ -192,6 +193,26 @@ const lspServers = [
   { pluginId: typescriptPluginId, toolCommand: 'typescript-language-server', installCommands: { any: buildNpmCommand('typescript-language-server') } },
 ];
 
+const answerOptions = {
+  ...Object.fromEntries(settingsTemplates.map(({ name }) => [`${name}-settings`, `Apply settings from kit/${name}/.`])),
+  'installed-plugins': 'Update installed plugins.',
+  'missing-plugins': 'Install missing plugins.',
+  'retired-plugins': 'Remove retired plugins and duplicate Codex plugins from other marketplaces.',
+  'missing-tools': 'Install missing tools.',
+  'repo-hooks': 'Enable Git hooks for this repository on macOS.',
+  links: 'Link kit/ and missing commands bundled with desktop apps.',
+  'agent-reach': 'Link the Agent Reach skill and sync channels, removing unlisted channels.',
+};
+const optionDefaults = new Map(Object.keys(answerOptions).map((name) => [name, name === 'repo-hooks' ? 'no' : 'yes']));
+const commandOptions = readCommandOptions();
+if (commandOptions.help) {
+  console.log(formatHelpText());
+  process.exit(0);
+}
+const isFullSetup = process.argv.length === 2;
+const shouldRun = (optionName) => isFullSetup || commandOptions[optionName] === 'yes';
+const shouldRunPlugins = ['missing-plugins', 'installed-plugins', 'retired-plugins'].some(shouldRun);
+
 const repoMarketplace = { marketplaceName: repoMarketplaceName, marketplaceSource: repoPath };
 const buildRepoPluginId = (pluginName) => `${pluginName}@${repoMarketplaceName}`;
 const buildRepoAgyPlugin = (pluginName) => ({ pluginId: pluginName, pluginSource: join(repoPluginsPath, pluginName) });
@@ -263,7 +284,6 @@ const pluginApps = [
     installAppPlugins: installOpencodePlugins,
   },
 ];
-const pluginAppCommands = pluginApps.map(({ appCommand }) => appCommand);
 const pluginUpdateStdio = ['inherit', 'pipe', 'inherit'];
 
 const windowsPathScript =
@@ -273,20 +293,6 @@ const desktopApps = [
   { appName: 'Warp', appUrl: 'https://www.warp.dev' },
   { appName: 'CodexBar', appUrl: 'https://github.com/steipete/CodexBar/releases', platforms: ['darwin'] },
 ];
-const answerOptions = [
-  ...settingsTemplates.map(({ name, confirmQuestion }) => ({
-    answerOptionName: `${name}-settings`,
-    answerOptionHelp: confirmQuestion
-      ? 'Apply CC Switch settings from kit/cc-switch/settings.json.'
-      : `Apply settings from kit/${name}/. Use "no" to add only missing settings.`,
-  })),
-  { answerOptionName: 'installed-plugins', answerOptionHelp: 'Update installed plugins.' },
-  { answerOptionName: 'missing-plugins', answerOptionHelp: 'Install missing plugins.' },
-  { answerOptionName: 'missing-tools', answerOptionHelp: 'Install missing tools.' },
-  { answerOptionName: 'repo-hooks', answerOptionHelp: 'Enable Git hooks for this repository on macOS (default: no).' },
-  { answerOptionName: 'retired-plugins', answerOptionHelp: 'Remove retired plugins and duplicate Codex plugins from other marketplaces.' },
-];
-const answerOptionValues = ['yes', 'no'];
 
 const statusLabels = {
   check: 'checking',
@@ -376,12 +382,13 @@ function listDirectoryNames(parentPath, ...markerPathParts) {
 }
 
 function discoverRepoPlugins() {
+  const plugins = { claude: [], codex: [], agy: [], opencode: [] };
+  if (!shouldRunPlugins) return plugins;
   const marketplacePath = join(repoPath, '.claude-plugin', 'marketplace.json');
   const marketplaceEntries = existsSync(marketplacePath) ? readJsonFile(marketplacePath).plugins : [];
   const listedPaths = new Map(marketplaceEntries
     .filter(({ source }) => typeof source === 'string')
     .map(({ name, source }) => [name, resolve(repoPath, source)]));
-  const plugins = { claude: [], codex: [], agy: [], opencode: [] };
   for (const name of listDirectoryNames(repoPluginsPath)) {
     const pluginPath = join(repoPluginsPath, name);
     const isListed = listedPaths.get(name) === pluginPath;
@@ -451,7 +458,7 @@ async function enableRepoHooks() {
     setupNotes.push(`Git currently uses ${currentHooksPath}. To switch to ${repoHooksPath}, run git config core.hooksPath ${repoHooksPath} in this repository.`);
     return;
   }
-  if (!(await askYesNo('Enable the Git hook that includes the CC Switch skill list in every commit in this repository?', 'repo-hooks', false))) {
+  if (!(await askYesNo('Enable the Git hook that includes the CC Switch skill list in every commit in this repository?', 'repo-hooks'))) {
     printStatus('skip', repoHooksLabel);
     return;
   }
@@ -474,7 +481,8 @@ function printManualSteps() {
     return `${installerStep}, then rerun this script to install ${toolCommands.join(', ')}.`;
   });
   const toolSteps = [...manualCommandsByTool].map(([toolCommand, manualCommand]) => formatManualStep(toolCommand, manualCommand));
-  for (const manualStep of [...installerSteps, ...toolSteps, ...setupNotes, ...listDesktopAppSteps()]) printStatus('manual', manualStep);
+  const desktopSteps = isFullSetup ? listDesktopAppSteps() : [];
+  for (const manualStep of [...installerSteps, ...toolSteps, ...setupNotes, ...desktopSteps]) printStatus('manual', manualStep);
 }
 
 function hasPrerequisite({ prerequisiteLabel, checkCommand }) {
@@ -561,9 +569,11 @@ function installTool(tool, isInstallApproved) {
     reportInstallFailure(`${toolCommand} is installed but missing from PATH. Open a new terminal and rerun this script.`);
     return;
   }
-  for (const setupCommand of setupCommands) {
-    printStatus('setup', `${toolCommand}: ${setupCommand.join(' ')}`);
-    if (runCommand(setupCommand, 'inherit', setupEnv).status !== 0) reportInstallFailure(`${toolCommand}: ${setupCommand.join(' ')} failed`);
+  if (!tool.setupOption || shouldRun(tool.setupOption)) {
+    for (const setupCommand of setupCommands) {
+      printStatus('setup', `${toolCommand}: ${setupCommand.join(' ')}`);
+      if (runCommand(setupCommand, 'inherit', setupEnv).status !== 0) reportInstallFailure(`${toolCommand}: ${setupCommand.join(' ')} failed`);
+    }
   }
   noteToolSetup(tool, true);
 }
@@ -583,7 +593,6 @@ function formatAgentReachError(agentReachReply) {
 }
 
 function linkAgentReachSkill() {
-  if (!hasCommand('agent-reach')) return;
   const ccSwitchSkillPath = join(ccSwitchSkillsPath, 'agent-reach');
   if (!existsSync(ccSwitchSkillPath)) {
     const linkReply = runAgentReach(['skill', 'link', ccSwitchSkillsPath]);
@@ -599,7 +608,6 @@ function linkAgentReachSkill() {
 }
 
 function syncAgentReachChannels() {
-  if (!hasCommand('agent-reach')) return;
   const doctorReply = runAgentReach(['doctor']);
   const channelReports = doctorReply.result?.channels;
   if (!Array.isArray(channelReports)) {
@@ -734,6 +742,7 @@ function removeAgyPlugin(pluginId) {
 }
 
 async function removeRetiredPlugins(appCommand, retiredPluginIds, installedPluginIds, removeAppPlugin) {
+  if (!shouldRun('retired-plugins')) return;
   for (const pluginId of retiredPluginIds.filter((retiredPluginId) => installedPluginIds.includes(retiredPluginId))) {
     if (await askYesNo(`${appCommand} no longer uses ${pluginId}. Remove it?`, 'retired-plugins')) removeAppPlugin(pluginId);
     else printStatus('keep', `${appCommand} ${pluginId}`);
@@ -841,17 +850,20 @@ function updateCodexPlugin(codexPlugin, upgradedPlugins) {
 }
 
 async function installCodexPlugins(codexPlugins, isInstallApproved, isUpdateApproved) {
-  const missingPluginIds = listMissingCodexPluginIds(codexPlugins);
   const installedPluginIds = codexPlugins.map((codexPlugin) => codexPlugin.pluginId);
   await removeRetiredPlugins('codex', codexCatalog.retiredPluginIds, installedPluginIds, removeCodexPlugin);
   const upgradedPlugins = isUpdateApproved ? upgradeCodexMarketplaces(codexPlugins) : codexPlugins;
   for (const pluginId of codexCatalog.pluginIds) {
-    if (!isInstallApproved && missingPluginIds.includes(pluginId)) continue;
     const installedPlugin = codexPlugins.find((codexPlugin) => codexPlugin.pluginId === pluginId);
     const isInstalled = Boolean(installedPlugin);
     const copyPluginIds = listCodexPluginCopyIds(codexPlugins, pluginId);
+    const replaceCopies = copyPluginIds.length > 0 && shouldRun('retired-plugins');
+    if (!isInstalled) {
+      if (!isInstallApproved && !(isFullSetup && replaceCopies)) continue;
+      if (copyPluginIds.length && !replaceCopies) continue;
+    }
     const copyPluginsText = copyPluginIds.join(', ');
-    if (copyPluginIds.length > 0 && !(await askYesNo(`Replace ${copyPluginsText} with ${pluginId} in Codex?`, 'retired-plugins'))) {
+    if (replaceCopies && !(await askYesNo(`Replace ${copyPluginsText} with ${pluginId} in Codex?`, 'retired-plugins'))) {
       printStatus('keep', `codex ${copyPluginsText}`);
       continue;
     }
@@ -860,7 +872,7 @@ async function installCodexPlugins(codexPlugins, isInstallApproved, isUpdateAppr
     const isUpdatable = isInstalled && isUpdateApproved;
     if (!isUpdatable && !installPlugin(`codex ${pluginId}`, isInstalled, ['codex', 'plugin', 'add', pluginId])) continue;
     const isUpdated = isUpdatable && updateCodexPlugin(installedPlugin, upgradedPlugins);
-    copyPluginIds.forEach(removeCodexPlugin);
+    if (replaceCopies) copyPluginIds.forEach(removeCodexPlugin);
     noteCodexHookReview(pluginId, isUpdated);
   }
 }
@@ -879,7 +891,7 @@ async function installAgyPlugins(agyPlugins, isInstallApproved, isUpdateApproved
     if (!isInstalled && !isInstallApproved) continue;
     installPlugin(`agy ${pluginId}`, isInstalled && !isUpdateApproved, ['agy', 'plugin', 'install', pluginSource]);
   }
-  linkT3AgyPlugins();
+  if (isFullSetup || isInstallApproved || isUpdateApproved) linkT3AgyPlugins();
 }
 
 function linkT3AgyPlugins() {
@@ -917,7 +929,7 @@ function listMissingOpencodePluginIds({ linked, packages }) {
 async function installOpencodePlugins({ settings, linked, packages }, isInstallApproved, isUpdateApproved) {
   for (const { name, hasGui } of repoPlugins.opencode) {
     const isInstalled = linked.includes(name);
-    if (!isInstalled && !isInstallApproved) continue;
+    if (isInstalled ? !isFullSetup && !isUpdateApproved : !isInstallApproved) continue;
     const pluginPath = join(opencodePluginsPath, name);
     createLink(pluginPath, join(repoPluginsPath, name));
     if (!isInstalled && readLinkStat(pluginPath)) {
@@ -956,20 +968,21 @@ function readPluginPlan({ appCommand, updatablePluginIds, listAppPlugins, listMi
   return { appCommand, appPlugins, installAppPlugins, missingPluginIds, isUpdatable };
 }
 
-async function installPlugins(appCommand) {
-  const apps = appCommand ? pluginApps.filter((app) => app.appCommand === appCommand) : pluginApps;
-  const pluginPlans = apps.map(readPluginPlan).filter(Boolean);
+async function installPlugins() {
+  const pluginPlans = pluginApps.map(readPluginPlan).filter(Boolean);
   const missingPluginsText = pluginPlans
     .filter(({ missingPluginIds }) => missingPluginIds.length > 0)
     .map(({ appCommand, missingPluginIds }) => `${missingPluginIds.map(readPluginName).join(', ')} for ${appCommand}`)
     .join('; ');
-  const isInstallApproved = missingPluginsText === '' || (await askYesNo(`Install missing plugins (${missingPluginsText})?`, 'missing-plugins'));
-  if (!isInstallApproved) setupNotes.push(`Rerun this script to install the skipped plugins (${missingPluginsText}).`);
+  const isInstallApproved = shouldRun('missing-plugins') &&
+    (missingPluginsText === '' || (await askYesNo(`Install missing plugins (${missingPluginsText})?`, 'missing-plugins')));
+  if (isFullSetup && !isInstallApproved) setupNotes.push(`Rerun this script to install the skipped plugins (${missingPluginsText}).`);
   const updatableAppsText = pluginPlans
     .filter(({ isUpdatable }) => isUpdatable)
     .map(({ appCommand }) => appCommand)
     .join(', ');
-  const isUpdateApproved = updatableAppsText !== '' && (await askYesNo(`Update installed plugins for ${updatableAppsText}?`, 'installed-plugins'));
+  const isUpdateApproved = shouldRun('installed-plugins') && updatableAppsText !== '' &&
+    (await askYesNo(`Update installed plugins for ${updatableAppsText}?`, 'installed-plugins'));
   for (const { appPlugins, installAppPlugins } of pluginPlans) await installAppPlugins(appPlugins, isInstallApproved, isUpdateApproved);
 }
 
@@ -999,12 +1012,13 @@ function readJsonFile(filePath) {
   return JSON.parse(fileText.charCodeAt(0) === 0xfeff ? fileText.slice(1) : fileText);
 }
 
-async function askYesNo(questionText, answerOptionName, isYesDefault = true) {
-  const answerOptionValue = commandOptions[answerOptionName];
-  if (answerOptionValue !== undefined) {
-    console.log(`${questionText} ${answerOptionValue} (--${answerOptionName})`);
-    return answerOptionValue === 'yes';
+async function askYesNo(questionText, answerOptionName) {
+  if (!isFullSetup) {
+    if (!shouldRun(answerOptionName)) return false;
+    console.log(`${questionText} yes (--${answerOptionName})`);
+    return true;
   }
+  const isYesDefault = optionDefaults.get(answerOptionName) === 'yes';
   if (!process.stdin.isTTY) {
     console.log(`${questionText} ${isYesDefault ? 'yes' : 'no'} (no terminal)`);
     return isYesDefault;
@@ -1097,26 +1111,22 @@ async function applySettingsTemplate({ name, files, appCommand, ownerProcessName
 
 function formatHelpText() {
   const helpRows = [
-    ['--settings-only', 'Apply settings templates without installing tools, plugins or Git hooks.'],
-    ['--plugins-only [app]', `Set up only plugins for all apps or one of ${pluginAppCommands.join(', ')}.`],
-    ...answerOptions.map(({ answerOptionName, answerOptionHelp }) => [`--${answerOptionName} ${answerOptionValues.join('|')}`, answerOptionHelp]),
+    ...Object.entries(answerOptions).map(([name, description]) => [`--${name} [yes|no]`, `${description} (default: ${optionDefaults.get(name)})`]),
     ['-h, --help', 'Show this help.'],
   ];
   const helpColumnWidth = Math.max(...helpRows.map(([helpOptionText]) => helpOptionText.length));
   return [
     'Usage: node setup.mjs [options]',
     '',
-    'Set up this machine. You can safely rerun the script. It links kit/, applies settings templates,',
-    'installs missing tools and plugins, updates installed plugins and syncs agent-reach channels',
-    'with the list in this script. It prints any remaining manual steps at the end.',
-    'If the codex command is missing, the script links the copy in the ChatGPT app to ~/.local/bin.',
-    'The script installs plugins for each available command (claude, codex, agy and opencode).',
-    'Without claude, it also skips the Claude settings template and LSP tools.',
+    'Run without options for full setup. It asks before installing, removing or replacing values.',
+    'Without a terminal, full setup uses the defaults below. Agent Reach channels sync without a prompt.',
     '',
-    'The script asks before installing or removing software or overwriting existing settings.',
-    'Without a terminal, it uses the default answer of "yes" except for --repo-hooks, which defaults to "no".',
-    'It syncs agent-reach channels without asking.',
-    'Use these options to answer prompts in advance.',
+    'With options, only selected actions run. Omit the value to use its default.',
+    'Use yes to run an action or no to skip it. Omitted actions are skipped.',
+    'Plugin actions cover all available apps (claude, codex, agy and opencode).',
+    '',
+    '  node setup.mjs --opencode-settings',
+    '  node setup.mjs --missing-plugins yes --installed-plugins yes',
     '',
     ...helpRows.map(([helpOptionText, helpDescription]) => `  ${helpOptionText.padEnd(helpColumnWidth)}  ${helpDescription}`),
   ].join('\n');
@@ -1124,27 +1134,23 @@ function formatHelpText() {
 
 function readCommandOptions() {
   try {
-    const { values: parsedOptions, positionals } = parseArgs({
-      allowPositionals: true,
+    const args = process.argv.slice(2);
+    const { values: parsedOptions } = parseArgs({
+      args: args.map((arg, index) => {
+        const nextArg = args[index + 1];
+        if (!arg.startsWith('--') || (nextArg !== undefined && !nextArg.startsWith('-'))) return arg;
+        const defaultAnswer = optionDefaults.get(arg.slice(2));
+        if (!defaultAnswer) return arg;
+        return `${arg}=${defaultAnswer}`;
+      }),
       options: {
         help: { type: 'boolean', short: 'h' },
-        'settings-only': { type: 'boolean' },
-        'plugins-only': { type: 'boolean' },
-        ...Object.fromEntries(answerOptions.map(({ answerOptionName }) => [answerOptionName, { type: 'string' }])),
+        ...Object.fromEntries(Object.keys(answerOptions).map((name) => [name, { type: 'string' }])),
       },
     });
-    if (parsedOptions['plugins-only'] && parsedOptions['settings-only']) throw new Error('Choose either --plugins-only or --settings-only.');
-    if (positionals.length) {
-      if (!parsedOptions['plugins-only'] || positionals.length !== 1 || !pluginAppCommands.includes(positionals[0])) {
-        throw new Error(`Only --plugins-only accepts an app. Choose one of ${pluginAppCommands.join(', ')}.`);
-      }
-      parsedOptions.pluginApp = positionals[0];
-    }
-    const invalidOptionNames = answerOptions
-      .map(({ answerOptionName }) => answerOptionName)
-      .filter((answerOptionName) => parsedOptions[answerOptionName] !== undefined && !answerOptionValues.includes(parsedOptions[answerOptionName]));
+    const invalidOptionNames = Object.keys(answerOptions).filter((name) => ![undefined, 'yes', 'no'].includes(parsedOptions[name]));
     if (invalidOptionNames.length > 0) {
-      throw new Error(`Use ${answerOptionValues.join(' or ')} for ${invalidOptionNames.map((answerOptionName) => `--${answerOptionName}`).join(', ')}.`);
+      throw new Error(`Use yes or no for ${invalidOptionNames.map((name) => `--${name}`).join(', ')}.`);
     }
     return parsedOptions;
   } catch (optionError) {
@@ -1153,39 +1159,31 @@ function readCommandOptions() {
   }
 }
 
-const commandOptions = readCommandOptions();
-if (commandOptions.help) {
-  console.log(formatHelpText());
-  process.exit(0);
-}
-
-if (commandOptions['plugins-only']) {
-  await installPlugins(commandOptions.pluginApp);
-} else if (!commandOptions['settings-only']) {
-  createLink(agentsKitPath, repoKitPath);
-  await enableRepoHooks();
-  refreshPath();
+if (shouldRun('links')) createLink(agentsKitPath, repoKitPath);
+if (shouldRun('repo-hooks')) await enableRepoHooks();
+if (shouldRun('links') || shouldRun('missing-tools')) refreshPath();
+if (shouldRun('links')) {
   for (const { commandName, commandPath } of bundledCommands) {
     if (!hasCommand(commandName) && existsSync(commandPath)) createLink(join(userBinPath, commandName), commandPath);
   }
 }
-if (!commandOptions['plugins-only']) {
-  for (const settingsTemplate of settingsTemplates) await applySettingsTemplate(settingsTemplate);
+for (const settingsTemplate of settingsTemplates) {
+  if (shouldRun(`${settingsTemplate.name}-settings`)) await applySettingsTemplate(settingsTemplate);
 }
-if (commandOptions['settings-only'] || commandOptions['plugins-only']) {
-  for (const setupNote of setupNotes) printStatus('manual', setupNote);
-  process.exit(linkFailureCount + installFailureCount > 0 ? 1 : 0);
+if (shouldRun('missing-tools')) {
+  const tools = [...baseTools, ...(isAppPresent('claude', 'LSP tools') ? lspServers : []), ...agentTools];
+  const installableToolCommands = listInstallableToolCommands(tools);
+  const isToolInstallApproved =
+    installableToolCommands.length === 0 || (await askYesNo(`Install missing tools (${installableToolCommands.join(', ')})?`, 'missing-tools'));
+  for (const tool of tools) installTool(tool, isToolInstallApproved);
+  for (const tool of tools) noteToolSkills(tool);
+  if (declinedToolCommands.length > 0) setupNotes.push(`Rerun this script to install the skipped tools (${declinedToolCommands.join(', ')}).`);
 }
-const tools = [...baseTools, ...(isAppPresent('claude', 'LSP tools') ? lspServers : []), ...agentTools];
-const installableToolCommands = listInstallableToolCommands(tools);
-const isToolInstallApproved =
-  installableToolCommands.length === 0 || (await askYesNo(`Install missing tools (${installableToolCommands.join(', ')})?`, 'missing-tools'));
-for (const tool of tools) installTool(tool, isToolInstallApproved);
-for (const tool of tools) noteToolSkills(tool);
-if (declinedToolCommands.length > 0) setupNotes.push(`Rerun this script to install the skipped tools (${declinedToolCommands.join(', ')}).`);
-linkAgentReachSkill();
-syncAgentReachChannels();
-await installPlugins();
+if (shouldRun('agent-reach') && hasCommand('agent-reach')) {
+  linkAgentReachSkill();
+  syncAgentReachChannels();
+}
+if (shouldRunPlugins) await installPlugins();
 printManualSteps();
 
 process.exitCode = linkFailureCount + installFailureCount > 0 ? 1 : 0;

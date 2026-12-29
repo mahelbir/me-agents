@@ -10,6 +10,9 @@
 
 ## Layout
 
+- Write scripts as Node ES modules (`.mjs`) that run on Windows, macOS and Linux.
+  Use Node built-ins and local modules so scripts run without installing npm dependencies.
+  A single `.mjs` file may hold the entire implementation, regardless of size (God class 😄).
 - `plugins/<plugin>/` holds each plugin, including mods. A skill lives in `skills/<skill>/` with its tests in
   `tests/*.test.mjs`, run by `node --test`.
 - Include only the manifests and marketplace entries required by the apps and installation methods a plugin supports.
@@ -34,7 +37,6 @@
 - A skill runs in any agent harness: a harness-specific tool or path appears only as one option beside the neutral way,
   and the skill folder works on its own where hooks or plugins are not supported.
 - `SKILL.md` frontmatter lists `Skill` in `allowed-tools`, added to any list the skill already has.
-- Scripts are Node ES modules (`.mjs`), so they run on Windows, macOS and Linux alike.
 - Data a skill keeps between runs goes to `~/.agents/data/<skill>/`, as CC Switch reinstalls the skill's own folder on
   every update.
 - Agent instruction files are one family: `AGENTS.md`, `CLAUDE.md`, `AGENTS.local.md` and `CLAUDE.local.md`, in any
