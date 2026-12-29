@@ -73,8 +73,8 @@ if (command === 'app-server') {
   const publishPlugins = (...names) => putFile('repo/.claude-plugin/marketplace.json', JSON.stringify({
     name: 'me-agents', plugins: names.map((name) => ({ name, source: `./plugins/${name}` })),
   }));
-  const runPlugins = () => spawnSync(process.execPath, [
-    join(repo, 'setup.mjs'), '--missing-plugins', 'yes', '--installed-plugins', 'yes', '--missing-tools', 'no',
+  const runPlugins = (...args) => spawnSync(process.execPath, [
+    join(repo, 'setup.mjs'), ...args, '--missing-tools', 'no',
     '--cc-switch-settings', 'no', '--repo-hooks', 'no',
   ], { cwd: home, env, encoding: 'utf8', timeout: 30000 });
   return { ...machine, repo, addPlugin, publishPlugins, runPlugins };
@@ -125,6 +125,22 @@ test('setup keeps IDE Selection in all four apps and Token Weather Usage in Clau
   assert.ok(existsSync(join(pluginsPath, 'ide-selection')));
   assert.ok(!existsSync(join(pluginsPath, 'token-weather-usage')));
   assert.match(setupRun.stdout, /Enable when prompted about ide-selection/);
+  assert.match(setupRun.stdout, /Install missing plugins .*opencode-plugin-bridge.* for opencode/);
+  assert.equal(JSON.parse(readFile('config/opencode/opencode.json')).plugins[0].package, 'opencode-plugin-bridge@1.0.0');
+});
+
+test('plugins-only covers all apps without syncing preferences or installing tools', (testContext) => {
+  const { home, runPlugins, readFile } = createPluginMachine(testContext);
+  for (const args of [['--settings-only'], ['unknown'], ['opencode', 'claude']]) {
+    assert.equal(runPlugins('--plugins-only', ...args).status, 1);
+  }
+  const setupRun = runPlugins('--plugins-only', '--missing-plugins', 'yes');
+  assert.equal(setupRun.status, 0, setupRun.stderr);
+  for (const app of ['claude', 'codex', 'agy', 'opencode']) assert.ok(setupRun.stdout.includes(`for ${app}`));
+  assert.deepEqual(Object.keys(JSON.parse(readFile('config/opencode/opencode.json'))), ['plugins']);
+  for (const file of ['.agents/kit', '.claude/settings.json', '.gemini/config/config.json', 'config/opencode/cli.json', 'codex-home/config.toml']) {
+    assert.equal(existsSync(join(home, file)), false);
+  }
 });
 
 test('local Codex updates read the Codex version even without a Claude manifest', (testContext) => {
@@ -180,15 +196,47 @@ test('settings-only preserves local fields, asks once per app and adds missing s
   assert.deepEqual(JSON.parse(readFile(cliPath)).trustedWorkspaces, ['local']);
   assert.equal(JSON.parse(readFile(appPath)).userSettings.remoteControlHostname, 'local');
   assert.equal(JSON.parse(readFile(opencodePath)).compaction.auto, true);
-  const { plugins } = JSON.parse(readFile(opencodePath));
-  assert.deepEqual(plugins.slice(0, -1), localPlugins);
-  assert.match(plugins.at(-1).package, /^opencode-plugin-bridge@/);
-  assert.deepEqual(plugins.at(-1).options, { codex: false, copilot: false, commands: false, agents: false, mcp: false, hooks: false, shell: false });
+  assert.deepEqual(JSON.parse(readFile(opencodePath)).plugins, localPlugins);
   assert.equal(JSON.parse(readFile(opencodePath)).mcp.custom.token, 'local-secret');
   assert.equal(JSON.parse(readFile('config/opencode/cli.json')).theme.mode, 'dark');
   const finalRun = runSetup();
   assert.equal(finalRun.status, 0, finalRun.stderr);
   assert.doesNotMatch(finalRun.stdout, /^updated/m);
+});
+
+test('OpenCode plugin installs and updates require separate approvals and preserve local settings', (testContext) => {
+  const { home, runPlugins, putFile, readFile } = createPluginMachine(testContext);
+  const settingsPath = 'config/opencode/opencode.json';
+  const localPlugin = { package: '@org/other@1', options: { local: true } };
+  const localSettings = { plugins: ['local-plugin', localPlugin], mcp: { custom: { token: 'local-secret' } } };
+  const runOpencode = (install, update) => {
+    const setupRun = runPlugins('--plugins-only', 'opencode', '--missing-plugins', install, '--installed-plugins', update);
+    assert.equal(setupRun.status, 0, setupRun.stderr);
+    assert.doesNotMatch(setupRun.stdout + setupRun.stderr, /local-secret/);
+    return setupRun.stdout;
+  };
+  putFile(settingsPath, JSON.stringify(localSettings));
+  assert.match(runOpencode('no', 'yes'), /Install missing plugins .*opencode-plugin-bridge/);
+  assert.deepEqual(JSON.parse(readFile(settingsPath)), localSettings);
+  runOpencode('yes', 'no');
+  const bridge = {
+    package: 'opencode-plugin-bridge@1.0.0',
+    options: { codex: false, copilot: false, commands: false, agents: false, mcp: false, hooks: false, shell: false },
+  };
+  assert.deepEqual(JSON.parse(readFile(settingsPath)), { ...localSettings, plugins: [...localSettings.plugins, bridge] });
+  const unpinnedSettings = { ...localSettings, plugins: ['local-plugin', 'opencode-plugin-bridge@latest', localPlugin, bridge] };
+  putFile(settingsPath, JSON.stringify(unpinnedSettings));
+  assert.match(runOpencode('yes', 'no'), /Update installed plugins for opencode/);
+  assert.deepEqual(JSON.parse(readFile(settingsPath)), unpinnedSettings);
+  assert.equal(existsSync(join(home, 'calls')), false);
+  assert.doesNotMatch(runOpencode('no', 'yes'), /Install missing plugins/);
+  assert.deepEqual(JSON.parse(readFile(settingsPath)), { ...localSettings, plugins: ['local-plugin', bridge, localPlugin] });
+  assert.doesNotMatch(runOpencode('yes', 'yes'), /Install missing plugins/);
+  assert.deepEqual(JSON.parse(readFile(settingsPath)), { ...localSettings, plugins: ['local-plugin', bridge, localPlugin] });
+  assert.equal(existsSync(join(home, 'calls')), false);
+  for (const folder of ['.agents', '.cc-switch', '.claude', '.gemini', 'codex-home', 'config/opencode/cli.json', 'config/opencode/skills']) {
+    assert.equal(existsSync(join(home, folder)), false);
+  }
 });
 
 test('invalid local settings stay untouched and missing apps are skipped', (testContext) => {

@@ -6,20 +6,6 @@
     "home_memory": false,
     "idle_compaction": false
   },
-  "plugins": [
-    {
-      "package": "opencode-plugin-bridge@1.0.0",
-      "options": {
-        "codex": false,
-        "copilot": false,
-        "commands": false,
-        "agents": false,
-        "mcp": false,
-        "hooks": false,
-        "shell": false
-      }
-    }
-  ],
   "providers": {
     "anthropic": {
       "settings": {

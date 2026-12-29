@@ -15,6 +15,7 @@ const repoPath = dirname(fileURLToPath(import.meta.url));
 const repoKitPath = join(repoPath, 'kit');
 const codexConfigPath = join(process.env.CODEX_HOME ?? join(homePath, '.codex'), 'config.toml');
 const opencodeConfigPath = join(process.env.XDG_CONFIG_HOME || join(homePath, '.config'), 'opencode');
+const opencodeSettingsPath = join(opencodeConfigPath, 'opencode.json');
 const settingsTemplates = [
   {
     name: 'claude',
@@ -38,7 +39,7 @@ const settingsTemplates = [
     name: 'opencode',
     appCommand: 'opencode',
     files: [
-      { templateName: 'opencode.json', settingsPath: join(opencodeConfigPath, 'opencode.json') },
+      { templateName: 'opencode.json', settingsPath: opencodeSettingsPath },
       { templateName: 'cli.json', settingsPath: join(opencodeConfigPath, 'cli.json') },
     ],
   },
@@ -224,6 +225,14 @@ const agyCatalog = {
   ],
   retiredPluginIds: [],
 };
+const opencodeCatalog = {
+  packages: [
+    {
+      package: 'opencode-plugin-bridge@1.0.0',
+      options: { codex: false, copilot: false, commands: false, agents: false, mcp: false, hooks: false, shell: false },
+    },
+  ],
+};
 const pluginApps = [
   {
     appCommand: 'claude',
@@ -248,12 +257,13 @@ const pluginApps = [
   },
   {
     appCommand: 'opencode',
-    updatablePluginIds: [],
+    updatablePluginIds: opencodeCatalog.packages.map(readOpencodePackageName),
     listAppPlugins: listOpencodePlugins,
     listMissingPluginIds: listMissingOpencodePluginIds,
     installAppPlugins: installOpencodePlugins,
   },
 ];
+const pluginAppCommands = pluginApps.map(({ appCommand }) => appCommand);
 const pluginUpdateStdio = ['inherit', 'pipe', 'inherit'];
 
 const windowsPathScript =
@@ -656,7 +666,7 @@ function listCodexPlugins() {
 }
 
 function readPluginName(pluginId) {
-  return pluginId.split('@')[0];
+  return pluginId.replace(/@[^/]+$/, '');
 }
 
 function readPluginMarketplaceName(pluginId) {
@@ -881,23 +891,56 @@ function linkT3AgyPlugins() {
   }
 }
 
+function readOpencodePackageName(plugin) {
+  return readPluginName(typeof plugin === 'string' ? plugin : plugin.package);
+}
+
 function listOpencodePlugins() {
-  return repoPlugins.opencode.filter(({ name }) => readLinkStat(join(opencodePluginsPath, name))).map(({ name }) => name);
+  try {
+    const settings = readSettingsObject(opencodeSettingsPath);
+    const { plugins = [] } = settings;
+    if (!Array.isArray(plugins)) return null;
+    const linked = repoPlugins.opencode.filter(({ name }) => readLinkStat(join(opencodePluginsPath, name))).map(({ name }) => name);
+    return { settings, linked, packages: plugins.map(readOpencodePackageName) };
+  } catch {
+    return null;
+  }
 }
 
-function listMissingOpencodePluginIds(opencodePluginNames) {
-  return repoPlugins.opencode.filter(({ name }) => !opencodePluginNames.includes(name)).map(({ name }) => name);
+function listMissingOpencodePluginIds({ linked, packages }) {
+  return [
+    ...repoPlugins.opencode.map(({ name }) => name).filter((name) => !linked.includes(name)),
+    ...opencodeCatalog.packages.map(readOpencodePackageName).filter((name) => !packages.includes(name)),
+  ];
 }
 
-async function installOpencodePlugins(opencodePluginNames, isInstallApproved) {
+async function installOpencodePlugins({ settings, linked, packages }, isInstallApproved, isUpdateApproved) {
   for (const { name, hasGui } of repoPlugins.opencode) {
-    const isInstalled = opencodePluginNames.includes(name);
+    const isInstalled = linked.includes(name);
     if (!isInstalled && !isInstallApproved) continue;
     const pluginPath = join(opencodePluginsPath, name);
     createLink(pluginPath, join(repoPluginsPath, name));
     if (!isInstalled && readLinkStat(pluginPath)) {
       setupNotes.push(hasGui ? `Restart OpenCode and click Enable when prompted about ${name}.` : `Restart OpenCode to load ${name}.`);
     }
+  }
+  const plugins = (settings.plugins ?? []).flatMap((plugin, index) => {
+    if (!isUpdateApproved) return [plugin];
+    const managed = opencodeCatalog.packages.find((entry) => readOpencodePackageName(entry) === packages[index]);
+    if (!managed) return [plugin];
+    if (packages.indexOf(packages[index]) !== index) return [];
+    return [isPlainObject(plugin) ? mergeSettings(plugin, managed) : managed];
+  });
+  if (isInstallApproved) {
+    plugins.push(...opencodeCatalog.packages.filter((plugin) => !packages.includes(readOpencodePackageName(plugin))));
+  }
+  if (isDeepStrictEqual(plugins, settings.plugins ?? [])) return;
+  try {
+    writeJsonSettings(opencodeSettingsPath, { ...settings, plugins });
+    printStatus('update', opencodeSettingsPath);
+    setupNotes.push('Restart OpenCode to load the configured packages.');
+  } catch (writeError) {
+    reportInstallFailure(`Could not configure OpenCode plugins: ${writeError.message}`);
   }
 }
 
@@ -913,8 +956,9 @@ function readPluginPlan({ appCommand, updatablePluginIds, listAppPlugins, listMi
   return { appCommand, appPlugins, installAppPlugins, missingPluginIds, isUpdatable };
 }
 
-async function installPlugins() {
-  const pluginPlans = pluginApps.map(readPluginPlan).filter(Boolean);
+async function installPlugins(appCommand) {
+  const apps = appCommand ? pluginApps.filter((app) => app.appCommand === appCommand) : pluginApps;
+  const pluginPlans = apps.map(readPluginPlan).filter(Boolean);
   const missingPluginsText = pluginPlans
     .filter(({ missingPluginIds }) => missingPluginIds.length > 0)
     .map(({ appCommand, missingPluginIds }) => `${missingPluginIds.map(readPluginName).join(', ')} for ${appCommand}`)
@@ -989,21 +1033,24 @@ function listSettingChanges(currentSettings, templateSettings, settingKeyPrefix 
   });
 }
 
-function mergeOpencodePlugins(localPlugins, templatePlugins) {
-  const packageName = (plugin) => (typeof plugin === 'string' ? plugin : plugin.package)?.replace(/@[^/]+$/, '');
-  const managedNames = new Set(templatePlugins.map(packageName));
-  return [...localPlugins.filter((plugin) => !managedNames.has(packageName(plugin))), ...templatePlugins];
+function readSettingsObject(settingsPath) {
+  const settings = existsSync(settingsPath) ? readJsonFile(settingsPath) : {};
+  if (!isPlainObject(settings)) throw new Error('Expected a JSON object.');
+  return settings;
+}
+
+function writeJsonSettings(settingsPath, settings) {
+  mkdirSync(dirname(settingsPath), { recursive: true });
+  writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
 }
 
 function readJsonSettings(settingsPath, templateSettings) {
-  const settings = existsSync(settingsPath) ? readJsonFile(settingsPath) : {};
-  if (!isPlainObject(settings)) throw new Error('Expected a JSON object.');
+  const settings = readSettingsObject(settingsPath);
   return {
     settings,
     write({ overwrite }) {
       const mergedSettings = overwrite ? mergeSettings(settings, templateSettings) : mergeSettings(templateSettings, settings);
-      mkdirSync(dirname(settingsPath), { recursive: true });
-      writeFileSync(settingsPath, `${JSON.stringify(mergedSettings, null, 2)}\n`, { mode: 0o600 });
+      writeJsonSettings(settingsPath, mergedSettings);
     },
   };
 }
@@ -1017,9 +1064,6 @@ async function applySettingsTemplate({ name, files, appCommand, ownerProcessName
       const { platformSettings = {}, ...sharedSettings } = readJsonFile(join(repoKitPath, name, templateName));
       const templateSettings = mergeSettings(sharedSettings, platformSettings[process.platform] ?? {});
       const { settings, write } = await readSettings(settingsPath, templateSettings);
-      if (name === 'opencode' && Array.isArray(settings.plugins) && templateSettings.plugins) {
-        templateSettings.plugins = mergeOpencodePlugins(settings.plugins, templateSettings.plugins);
-      }
       const changes = listSettingChanges(settings, templateSettings);
       if (changes.length === 0) printStatus('ok', settingsPath);
       else plans.push({ settingsPath, changes, write });
@@ -1054,6 +1098,7 @@ async function applySettingsTemplate({ name, files, appCommand, ownerProcessName
 function formatHelpText() {
   const helpRows = [
     ['--settings-only', 'Apply settings templates without installing tools, plugins or Git hooks.'],
+    ['--plugins-only [app]', `Set up only plugins for all apps or one of ${pluginAppCommands.join(', ')}.`],
     ...answerOptions.map(({ answerOptionName, answerOptionHelp }) => [`--${answerOptionName} ${answerOptionValues.join('|')}`, answerOptionHelp]),
     ['-h, --help', 'Show this help.'],
   ];
@@ -1079,13 +1124,22 @@ function formatHelpText() {
 
 function readCommandOptions() {
   try {
-    const { values: parsedOptions } = parseArgs({
+    const { values: parsedOptions, positionals } = parseArgs({
+      allowPositionals: true,
       options: {
         help: { type: 'boolean', short: 'h' },
         'settings-only': { type: 'boolean' },
+        'plugins-only': { type: 'boolean' },
         ...Object.fromEntries(answerOptions.map(({ answerOptionName }) => [answerOptionName, { type: 'string' }])),
       },
     });
+    if (parsedOptions['plugins-only'] && parsedOptions['settings-only']) throw new Error('Choose either --plugins-only or --settings-only.');
+    if (positionals.length) {
+      if (!parsedOptions['plugins-only'] || positionals.length !== 1 || !pluginAppCommands.includes(positionals[0])) {
+        throw new Error(`Only --plugins-only accepts an app. Choose one of ${pluginAppCommands.join(', ')}.`);
+      }
+      parsedOptions.pluginApp = positionals[0];
+    }
     const invalidOptionNames = answerOptions
       .map(({ answerOptionName }) => answerOptionName)
       .filter((answerOptionName) => parsedOptions[answerOptionName] !== undefined && !answerOptionValues.includes(parsedOptions[answerOptionName]));
@@ -1105,7 +1159,9 @@ if (commandOptions.help) {
   process.exit(0);
 }
 
-if (!commandOptions['settings-only']) {
+if (commandOptions['plugins-only']) {
+  await installPlugins(commandOptions.pluginApp);
+} else if (!commandOptions['settings-only']) {
   createLink(agentsKitPath, repoKitPath);
   await enableRepoHooks();
   refreshPath();
@@ -1113,10 +1169,12 @@ if (!commandOptions['settings-only']) {
     if (!hasCommand(commandName) && existsSync(commandPath)) createLink(join(userBinPath, commandName), commandPath);
   }
 }
-for (const settingsTemplate of settingsTemplates) await applySettingsTemplate(settingsTemplate);
-if (commandOptions['settings-only']) {
+if (!commandOptions['plugins-only']) {
+  for (const settingsTemplate of settingsTemplates) await applySettingsTemplate(settingsTemplate);
+}
+if (commandOptions['settings-only'] || commandOptions['plugins-only']) {
   for (const setupNote of setupNotes) printStatus('manual', setupNote);
-  process.exit(installFailureCount > 0 ? 1 : 0);
+  process.exit(linkFailureCount + installFailureCount > 0 ? 1 : 0);
 }
 const tools = [...baseTools, ...(isAppPresent('claude', 'LSP tools') ? lspServers : []), ...agentTools];
 const installableToolCommands = listInstallableToolCommands(tools);
