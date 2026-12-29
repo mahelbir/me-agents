@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Agents: to use this script, run `node skill-listesi.mjs --help` instead of reading this file.
+// Agents: to use this script, run `node skill-list.mjs --help` instead of reading this file.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -11,19 +11,20 @@ const ccSwitchDatabasePath = join(homedir(), '.cc-switch', 'cc-switch.db');
 const skillListPath = join(dirname(fileURLToPath(import.meta.url)), 'skills.json');
 const appColumnPrefix = 'enabled_';
 
-const usageText = `skill-listesi: CC Switch'e bir repodan kurulmuş skill'lerin listesini skills.json dosyasına yazar.
-Her satırda skill'in adı, geldiği repo ve açık olduğu uygulamalar durur. Reposu olmayan yerel skill'ler, yani özel
-olanlar listeye girmez. CC Switch'in veritabanını yalnızca okur.
+const usageText = `Write the list of skills installed from repositories in CC Switch to skills.json.
+Each line lists the skill name, its repository and the apps where it's enabled.
+The script skips private local skills without a repository and opens the CC Switch database in read-only mode.
 
-Kullanım:
-  node skill-listesi.mjs         listeyi yazar, liste değişmediyse dosyaya dokunmaz
-  node skill-listesi.mjs --help  bu yardımı gösterir
+Usage:
+  node skill-list.mjs         Write skills.json only if the list has changed.
+  node skill-list.mjs --help  Show this help.
 
-kur.mjs ile git hook'unu açtıysan .githooks/pre-commit her commit'te bunu çalıştırır ve skills.json'ı o commit'e ekler.
+If you enabled Git hooks with setup.mjs, .githooks/pre-commit runs this script
+and stages skills.json for each commit.
 
-Çıkış kodları:
-  0  Tamam. CC Switch bu makinede yoksa ya da içinde repodan kurulmuş skill yoksa hiçbir şey yazmaz.
-  1  Hatalı seçenek ya da veritabanı okunamadı.`;
+Exit codes:
+  0  Success. The script writes nothing if CC Switch is missing or has no skills from repositories.
+  1  Invalid option or unable to read the database or write the list.`;
 
 function readSkillRows() {
   const ccSwitchDatabase = new DatabaseSync(ccSwitchDatabasePath, { readOnly: true });
@@ -52,7 +53,7 @@ function writeSkillList() {
   const skillListText = `[\n${skillLines.join(',\n')}\n]\n`;
   if (existsSync(skillListPath) && readFileSync(skillListPath, 'utf8') === skillListText) return;
   writeFileSync(skillListPath, skillListText);
-  console.log(`Güncellendi: ${skillListPath}`);
+  console.log(`Updated: ${skillListPath}`);
 }
 
 try {
@@ -60,6 +61,6 @@ try {
   if (cliOptions.help) console.log(usageText);
   else writeSkillList();
 } catch (skillListError) {
-  console.error(`hata: skill listesi yazılamadı: ${skillListError.message}`);
+  console.error(`error: Could not write the skill list: ${skillListError.message}`);
   process.exitCode = 1;
 }

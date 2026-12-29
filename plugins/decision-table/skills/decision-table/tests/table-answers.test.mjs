@@ -16,9 +16,9 @@ function createSaveText(saveFields = {}) {
       tableId,
       savedAt: '2026-12-03T11:32:05.000Z',
       decisionCounts: { yes: 1, no: 1, unclear: 0, pending: 0 },
-      tableNote: 'Önce yedekleri düzelt.',
+      tableNote: 'Fix the backups first.',
       rows: [
-        { id: '1', decision: 'yes', isUnclear: false, note: 'Saat 03:00 olsun.' },
+        { id: '1', decision: 'yes', isUnclear: false, note: 'Set the time to 03:00.' },
         { id: '2', decision: 'no', isUnclear: false, note: '' },
       ],
       ...saveFields,
@@ -58,7 +58,7 @@ test('waitForTableSave writes a newer save to decisions.json and ignores it on t
   assert.equal(await waitForTableSave(tableDir, 0, async () => `${saveText}\n`), saveText);
   assert.equal(readFileSync(join(tableDir, 'decisions.json'), 'utf8'), `${saveText}\n`);
   assert.equal(await waitForTableSave(tableDir, 0, async () => saveText), null);
-  const laterSaveText = createSaveText({ savedAt: '2026-12-03T11:40:00.000Z', tableNote: 'Yedekler bitti.' });
+  const laterSaveText = createSaveText({ savedAt: '2026-12-03T11:40:00.000Z', tableNote: 'The backups are complete.' });
   assert.equal(await waitForTableSave(tableDir, 0, async () => laterSaveText), laterSaveText);
   assert.equal(readFileSync(join(tableDir, 'decisions.json'), 'utf8'), `${laterSaveText}\n`);
 });

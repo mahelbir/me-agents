@@ -323,7 +323,7 @@ describe("ide-selection bridge", { concurrency: true }, () => {
   });
 
   test("matches a workspace folder whose accents the IDE wrote in another Unicode form", async () => {
-    const workspaceFolder = sessionFolderNamed("Masaüstü");
+    const workspaceFolder = sessionFolderNamed("Desktop Résumés");
     await withBridge(
       { sessionFolder: join(workspaceFolder, "app").normalize("NFD"), workspaceFolders: [workspaceFolder] },
       async ({ bridge }) => {

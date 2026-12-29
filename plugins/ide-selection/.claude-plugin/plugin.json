@@ -1,6 +1,6 @@
 {
   "name": "ide-selection",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Adds the code you select in your IDE to your next prompt.",
   "author": {
     "name": "Mahmuthan Elbir",

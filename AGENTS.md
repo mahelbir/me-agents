@@ -1,14 +1,10 @@
-# me-agents
-
-Public repository of an AI agent setup, published as a plugin marketplace.
-
 ## Read First
 
-- **A hook, a mod, or a plugin's support for Codex, Antigravity or OpenCode:** read `docs/hooks-and-mods.md` before
+- **A hook, a mod, or a plugin's support:** read `docs/hooks-and-mods.md` before
   adding or changing it.
-- **A tool, an app setting or an app plugin for the user's machine:** it goes into the lists in `kur.mjs` or a settings
-  template in `kit/`, never onto one machine by hand. Read `docs/kur.md` first, and before any other change to
-  `kur.mjs`. To only use the script, run `node kur.mjs --help`.
+- **A tool, an app setting or an app plugin for the user's machine:** it goes into the lists in `setup.mjs` or a settings
+  template in `kit/`, never onto one machine by hand. Read `docs/setup.md` first, and before any other change to
+  `setup.mjs`. To only use the script, run `node setup.mjs --help`.
 - **The user's global agent instructions**, such as `~/.claude/CLAUDE.md`: read `docs/global-instructions.md` before
   changing them, as several apps share one text.
 
@@ -44,7 +40,7 @@ Public repository of an AI agent setup, published as a plugin marketplace.
 - Agent instruction files are one family: `AGENTS.md`, `CLAUDE.md`, `AGENTS.local.md` and `CLAUDE.local.md`, in any
   letter case. Code or text that reads or writes one of them covers the whole family. Claude Code loads both `CLAUDE.md`
   and `AGENTS.md`, the latter through its built-in `cc-plugin-agents-md` plugin, set up in `kit/claude/settings.json`.
-- Claude Code means its desktop app first and the CLI second: design, test and document for the app.
+- Claude Code, Codex, Antigravity etc. means its desktop app first and the CLI second: design, test and document for the app.
 
 ## Committing and Releasing
 

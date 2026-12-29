@@ -1,8 +1,3 @@
-# Hooks and mods
-
-A plugin with hooks works in Claude Code, Codex and Antigravity. A **mod** is a plugin whose `hooks/hooks.json` names a
-hooks module in `modules`, which only Claude Code loads.
-
 ## Before writing a hook
 
 Read the hook docs of each app it runs in:
@@ -12,7 +7,7 @@ Read the hook docs of each app it runs in:
 - Antigravity: `~/.gemini/antigravity/builtin/skills/agy-customizations/docs/hooks.md`, with each tool's argument names
   in [its docs](https://antigravity.google/docs/hooks.md)
 
-## Hooks
+# Hooks
 
 - Every match starts a Node process, so give a hook the narrowest event and `matcher`, plus an `if` for the apps that
   honour it.
@@ -25,7 +20,9 @@ Read the hook docs of each app it runs in:
 - The first private plugin that ships hooks turns `~/.agents/private-plugins/` into a local marketplace to install it
   from.
 
-## Mods
+# Mods
+
+A **mod** is a plugin whose `hooks/hooks.json` names a hooks module in `modules`, which only Claude Code loads.
 
 - The hooks module lives under `hooks/`, in the format Claude Code loads, and its tests under `tests/`. Run
   `claude plugin test plugins/<mod>` after a change.
@@ -39,11 +36,11 @@ Read the hook docs of each app it runs in:
 An installed plugin sees only its own files, so a mod that serves several apps stays in its one folder and gives each
 app its own manifest:
 
-| App | Manifest |
-| --- | --- |
-| Codex | `.codex-plugin/plugin.json`, with its hooks file beside it |
-| Antigravity | `.antigravity-plugin/plugin.json`, with its hooks in the root `hooks.json` |
-| OpenCode | the root `package.json`, whose exports name the server part and the desktop label's `plugin.toml` |
+| App         | Manifest                                                                                          |
+|-------------|---------------------------------------------------------------------------------------------------|
+| Codex       | `.codex-plugin/plugin.json`, with its hooks file beside it                                        |
+| Antigravity | `.antigravity-plugin/plugin.json`, with its hooks in the root `hooks.json`                        |
+| OpenCode    | the root `package.json`, whose exports name the server part and the desktop label's `plugin.toml` |
 
 Keep `plugin.json` out of the mod's root: Codex reads it first and refuses the schema Antigravity needs.
 
@@ -54,10 +51,9 @@ own process, on Bun:
 - `process.execPath` isn't Node.
 - The desktop part can't import a file outside its folder.
 
-## Releasing
+# Releasing
 
 - The version bump covers `.claude-plugin/plugin.json`, the manifests for other apps, `package.json` and the OpenCode
   label's `plugin.toml`.
-- A new plugin goes live in Claude Code on this machine with `claude plugin install <name>@me-agents --scope user`.
 - After an update, Codex skips the plugin's hook until the user approves it again, and OpenCode asks the user to enable
   the label again. Tell the user.

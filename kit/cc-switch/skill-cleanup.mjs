@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Agents: to use this script, run `node skill-temizligi.mjs --help` instead of reading this file.
+// Agents: to use this script, run `node skill-cleanup.mjs --help` instead of reading this file.
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -9,24 +9,25 @@ const ccSwitchSkillsPath = join(homedir(), '.cc-switch', 'skills');
 const agySkillsPath = join(homedir(), '.gemini', 'config', 'skills');
 const finderFileName = '.DS_Store';
 
-const usageText = `skill-temizligi: Finder'ın skill klasörlerine bıraktığı ${finderFileName} dosyalarını siler.
-CC Switch, Antigravity'deki skill'i kendi kopyasıyla karşılaştırır. Aradaki tek fark ${finderFileName} olsa bile
-"同名但内容不同的 Skill，拒绝覆盖或删除" hatasını verip skill'i güncellemez, kapatmaz ve kaldırmaz.
+const usageText = `Remove the ${finderFileName} files that Finder leaves in skill folders.
+CC Switch compares the skill in Antigravity with its own copy. Even if only ${finderFileName} differs,
+CC Switch reports that the skills have the same name but different contents and refuses to update,
+disable or remove the skill.
 
-Kullanım:
-  node skill-temizligi.mjs         dosyaları siler, sildiklerini yazar
-  node skill-temizligi.mjs --help  bu yardımı gösterir
+Usage:
+  node skill-cleanup.mjs         Delete the files and print each path.
+  node skill-cleanup.mjs --help  Show this help.
 
-Baktığı klasörler:
+Folders to check:
   ${ccSwitchSkillsPath}
   ${agySkillsPath}
 
-kur.mjs ile git hook'unu açtıysan .githooks/pre-commit her commit'te bunu çalıştırır. Commit atmadan bir skill
-güncelleyeceksen ve bu hatayı alıyorsan elle çalıştır.
+If you enabled Git hooks with setup.mjs, .githooks/pre-commit runs this script on every commit.
+Run it manually if you see this error while updating a skill before your next commit.
 
-Çıkış kodları:
-  0  Tamam. Silinecek dosya yoksa hiçbir şey yazmaz.
-  1  Hatalı seçenek ya da bir klasör okunamadı, bir dosya silinemedi.`;
+Exit codes:
+  0  Success. The script prints nothing if there are no files to delete.
+  1  Invalid option or unable to read a folder or delete a file.`;
 
 function listSkillPaths(skillsPath) {
   if (!existsSync(skillsPath)) return [];
@@ -47,7 +48,7 @@ function removeFinderFiles() {
   const skillPaths = [ccSwitchSkillsPath, agySkillsPath].flatMap(listSkillPaths);
   for (const finderFilePath of skillPaths.flatMap((skillPath) => listFinderFilePaths(skillPath))) {
     rmSync(finderFilePath, { force: true });
-    console.log(`Silindi: ${finderFilePath}`);
+    console.log(`Deleted: ${finderFilePath}`);
   }
 }
 
@@ -56,6 +57,6 @@ try {
   if (cliOptions.help) console.log(usageText);
   else removeFinderFiles();
 } catch (cleanupError) {
-  console.error(`hata: skill klasörleri temizlenemedi: ${cleanupError.message}`);
+  console.error(`error: Could not clean up the skill folders: ${cleanupError.message}`);
   process.exitCode = 1;
 }

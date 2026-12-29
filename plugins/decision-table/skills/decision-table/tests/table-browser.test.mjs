@@ -23,8 +23,8 @@ test('readBrowserCommandPath fills in environment variables', () => {
 
 test('readBrowserCommandPath restores a user folder whose letters reg.exe garbled', () => {
   assert.equal(
-    readBrowserCommandPath('"C:\\Users\\G\uFFFDk\uFFFDe\\AppData\\Local\\Vivaldi\\Application\\vivaldi.exe" "%1"', { LOCALAPPDATA: 'C:\\Users\\Gökçe\\AppData\\Local' }),
-    'C:\\Users\\Gökçe\\AppData\\Local\\Vivaldi\\Application\\vivaldi.exe',
+    readBrowserCommandPath('"C:\\Users\\Zo\uFFFD-Ren\uFFFDe\\AppData\\Local\\Vivaldi\\Application\\vivaldi.exe" "%1"', { LOCALAPPDATA: 'C:\\Users\\Zoë-Renée\\AppData\\Local' }),
+    'C:\\Users\\Zoë-Renée\\AppData\\Local\\Vivaldi\\Application\\vivaldi.exe',
   );
 });
 

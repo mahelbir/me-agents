@@ -10,6 +10,8 @@ const testRoot = mkdtempSync(join(tmpdir(), 'decision-table-folder-'));
 after(() => rmSync(testRoot, { recursive: true, force: true }));
 
 const dayMs = 24 * 60 * 60 * 1000;
+const tableTitle = 'Server maintenance at Café Zoë ✓';
+const tableJson = `{ "title": "${tableTitle}", "rows": [] }\n`;
 
 function makeOldFolder(folderPath, folderAgeDays, tableTime) {
   mkdirSync(folderPath, { recursive: true });
@@ -61,7 +63,6 @@ test('prepareTable moves table.json into a new table folder beside the page file
   const tableTime = new Date();
   makeOldFolder(join(tableRoot, 'old-table'), 8, tableTime);
   const tableFilePath = join(testRoot, 'Review.json');
-  const tableJson = '{ "title": "Sunucu bakımı: ığüşöç İĞÜŞÖÇ", "rows": [] }\n';
   writeFileSync(tableFilePath, tableJson);
   const tableDir = prepareTable(tableFilePath, tableRoot, tableTime);
   assert.equal(dirname(tableDir), tableRoot);
@@ -74,10 +75,10 @@ test('prepareTable moves table.json into a new table folder beside the page file
 
 test('prepareTable hands the page its table and its folder name, whatever address serves it', () => {
   const tableFilePath = join(testRoot, 'served.json');
-  writeFileSync(tableFilePath, '{ "title": "Sunucu bakımı: ığüşöç İĞÜŞÖÇ", "rows": [] }\n');
+  writeFileSync(tableFilePath, tableJson);
   const tableDir = prepareTable(tableFilePath, join(testRoot, 'served'));
   const pageWindow = {};
   runInNewContext(readFileSync(join(tableDir, 'table.js'), 'utf8'), { window: pageWindow });
   assert.equal(pageWindow.decisionTableId, basename(tableDir));
-  assert.equal(pageWindow.decisionTable.title, 'Sunucu bakımı: ığüşöç İĞÜŞÖÇ');
+  assert.equal(pageWindow.decisionTable.title, tableTitle);
 });

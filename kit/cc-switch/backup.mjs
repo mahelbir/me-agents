@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Agents: to use this script, run `node yedek.mjs --help` instead of reading this file.
+// Agents: to use this script, run `node backup.mjs --help` instead of reading this file.
 import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -10,28 +10,29 @@ const downloadsPath = join(homedir(), 'Downloads');
 const transferFilePrefix = 'cc-switch-';
 const backupFileExtension = '.db';
 const backupMaxAgeMs = 60 * 60 * 1000;
-const backupMenuPath = 'CC Switch → Ayarlar → Gelişmiş → Yedekleme ve Geri Yükleme';
+const backupMenuPath = 'CC Switch → Settings → Advanced → Backup & Restore';
 
-const usageText = `yedek: CC Switch yedeğini bir makineden ötekine taşır. Yedeği CC Switch alır ve geri yükler,
-bu script yalnızca dosyayı taşır ve CC Switch'in verisine dokunmaz.
+const usageText = `Transfer a CC Switch backup between machines.
+CC Switch creates and restores the backup. This script only transfers the file
+and leaves your active CC Switch data unchanged.
 
-Kullanım:
-  node yedek.mjs export   CC Switch'in en yeni yedeğini İndirilenler'e kopyalar
-  node yedek.mjs import   İndirilenler'deki en yeni ${transferFilePrefix}*${backupFileExtension} dosyasını CC Switch'in yedek listesine taşır
-  node yedek.mjs --help   bu yardımı gösterir
+Usage:
+  node backup.mjs export  Copy the latest CC Switch backup to Downloads.
+  node backup.mjs import  Move the latest ${transferFilePrefix}*${backupFileExtension} file from Downloads to the CC Switch backups folder.
+  node backup.mjs --help  Show this help.
 
-Adımlar:
-  1. Eski makinede ${backupMenuPath} → Şimdi Yedekle.
-  2. Eski makinede node yedek.mjs export, sonra İndirilenler'deki dosyayı LocalSend ile gönder.
-  3. Yeni makinede node yedek.mjs import.
-  4. Yeni makinede ${backupMenuPath} → taşınan dosya → Geri yükle.
+Steps:
+  1. On the old machine, choose ${backupMenuPath} → Backup Now.
+  2. Run node backup.mjs export, then send the file from Downloads with LocalSend.
+  3. On the new machine, run node backup.mjs import.
+  4. Choose ${backupMenuPath} → the imported file → Restore.
 
-Yedekte API anahtarların açık durur. Gönderdikten sonra eski makinedeki kopyayı sil. import dosyayı
-İndirilenler'den taşır, orada kopya bırakmaz.
+The backup contains your API keys in plain text. Delete the copy in Downloads on the old machine
+after sending it. On the new machine, import moves the file out of Downloads.
 
-Çıkış kodları:
-  0  Tamam.
-  1  Hatalı komut, yedek yok, yedek bir saatten eski ya da yedek listede zaten var.`;
+Exit codes:
+  0  Success.
+  1  Invalid command, missing backup, backup over an hour old or backup already in the list.`;
 
 class CliError extends Error {}
 
@@ -51,25 +52,25 @@ function listBackupFiles(folderPath, fileNamePrefix = '') {
 function exportBackup() {
   const [newestBackup] = listBackupFiles(ccSwitchBackupsPath);
   if (!newestBackup) {
-    throw new CliError(`${ccSwitchBackupsPath} içinde yedek yok. ${backupMenuPath} → Şimdi Yedekle, sonra bunu yeniden çalıştır.`);
+    throw new CliError(`No backups found in ${ccSwitchBackupsPath}. Choose ${backupMenuPath} → Backup Now, then run export again.`);
   }
   if (Date.now() - newestBackup.backupModifiedMs > backupMaxAgeMs) {
-    const backupDateText = new Date(newestBackup.backupModifiedMs).toLocaleString('tr-TR');
+    const backupDateText = new Date(newestBackup.backupModifiedMs).toLocaleString('en-GB');
     throw new CliError(
-      `En yeni yedek ${newestBackup.backupName}, ${backupDateText} tarihinde alınmış. ${backupMenuPath} → Şimdi Yedekle, sonra bunu yeniden çalıştır.`,
+      `The latest backup, ${newestBackup.backupName} (${backupDateText}), is over an hour old. Choose ${backupMenuPath} → Backup Now, then run export again.`,
     );
   }
   mkdirSync(downloadsPath, { recursive: true });
   const transferPath = join(downloadsPath, `${transferFilePrefix}${newestBackup.backupName}`);
   copyFileSync(newestBackup.backupPath, transferPath);
-  console.log(`Kopyalandı: ${transferPath}`);
-  console.log('LocalSend ile gönder, sonra bu kopyayı sil. İçinde API anahtarların var.');
+  console.log(`Copied to ${transferPath}`);
+  console.log('Send the file with LocalSend, then delete this copy. It contains your API keys.');
 }
 
 function importBackup() {
   const [newestTransfer, ...olderTransfers] = listBackupFiles(downloadsPath, transferFilePrefix);
   if (!newestTransfer) {
-    throw new CliError(`${downloadsPath} içinde ${transferFilePrefix}*${backupFileExtension} yok. Önce eski makinede export çalıştırıp dosyayı LocalSend ile gönder.`);
+    throw new CliError(`No ${transferFilePrefix}*${backupFileExtension} file found in ${downloadsPath}. Run export on the old machine and send the file with LocalSend.`);
   }
   const backupName = newestTransfer.backupName.slice(transferFilePrefix.length);
   const backupPath = join(ccSwitchBackupsPath, backupName);
@@ -77,13 +78,13 @@ function importBackup() {
   try {
     copyFileSync(newestTransfer.backupPath, backupPath, constants.COPYFILE_EXCL);
   } catch (copyError) {
-    if (copyError.code === 'EEXIST') throw new CliError(`${backupPath} zaten var. ${newestTransfer.backupPath} yerinde bırakıldı.`);
+    if (copyError.code === 'EEXIST') throw new CliError(`${backupPath} already exists. The file is still at ${newestTransfer.backupPath}.`);
     throw copyError;
   }
   unlinkSync(newestTransfer.backupPath);
-  console.log(`Taşındı: ${backupPath}`);
-  for (const olderTransfer of olderTransfers) console.log(`Eski bir kopya kaldı, onu sil: ${olderTransfer.backupPath}`);
-  console.log(`Şimdi ${backupMenuPath} → ${backupName} → Geri yükle.`);
+  console.log(`Moved to ${backupPath}`);
+  for (const olderTransfer of olderTransfers) console.log(`Delete the older copy at ${olderTransfer.backupPath}`);
+  console.log(`Now choose ${backupMenuPath} → ${backupName} → Restore.`);
 }
 
 const cliCommandRunners = { export: exportBackup, import: importBackup };
@@ -102,7 +103,7 @@ function readCliCommand(argumentTexts) {
   if (parsedArguments.values.help) return 'help';
   const [cliCommand, ...extraPositionals] = parsedArguments.positionals;
   if (!Object.hasOwn(cliCommandRunners, cliCommand ?? '') || extraPositionals.length > 0) {
-    throw new CliError(`komut olarak export ya da import ver\n\n${usageText}`);
+    throw new CliError(`Specify either export or import.\n\n${usageText}`);
   }
   return cliCommand;
 }
@@ -113,6 +114,6 @@ try {
   else cliCommandRunners[cliCommand]();
 } catch (cliError) {
   if (!(cliError instanceof CliError)) throw cliError;
-  console.error(`hata: ${cliError.message}`);
+  console.error(`error: ${cliError.message}`);
   process.exitCode = 1;
 }

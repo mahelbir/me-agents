@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Agents: to use this script, run `node kur.mjs --help` instead of reading this file.
+// Agents: to use this script, run `node setup.mjs --help` instead of reading this file.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -25,7 +25,7 @@ const settingsTemplates = [
     answerOptionName: 'cc-switch-settings',
     ownerProcessName: 'cc-switch',
     ownerAppName: 'CC Switch',
-    confirmQuestion: 'CC Switch ayarları kit/cc-switch/settings.json şablonundan uygulansın mı?',
+    confirmQuestion: 'Apply the CC Switch settings from kit/cc-switch/settings.json?',
   },
 ];
 const agentsKitPath = join(homePath, '.agents', 'kit');
@@ -55,7 +55,7 @@ const installerLabels = {
   cargo: 'rustup',
   npm: 'Node.js (https://nodejs.org)',
   scoop: 'Scoop (https://scoop.sh)',
-  winget: "winget (Microsoft Store'daki Uygulama Yükleyicisi)",
+  winget: 'winget (App Installer from the Microsoft Store)',
 };
 const rustupPosixManualCommand = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh";
 const buildWingetCommand = (wingetPackageId) => ['winget', 'install', '--id', wingetPackageId, '-e'];
@@ -87,7 +87,7 @@ const agentTools = [
     installCommands: { any: ['uv', 'tool', 'install', 'https://github.com/Panniantong/Agent-Reach/releases/latest/download/agent-reach.zip'] },
     installEnv: { UV_PYTHON_DOWNLOADS: 'never' },
     prerequisiteNames: { any: ['python'] },
-    failureHint: 'Python 3.10 veya üstü gerekir, onu elle kur',
+    failureHint: 'install Python 3.10 or later manually',
     setupCommands: [['agent-reach', 'setup']],
     setupEnv: agentReachEnv,
   },
@@ -95,7 +95,7 @@ const agentTools = [
     toolCommand: 'firecrawl-local',
     installCommands: { any: ['cargo', 'install', 'firecrawl-local'] },
     prerequisiteNames: { darwin: ['xcodeTools'] },
-    failureHint: "C derleyicisi gerekir, Windows'ta Microsoft C++ Build Tools",
+    failureHint: 'a C compiler is required, such as Microsoft C++ Build Tools on Windows',
   },
   {
     toolCommand: 'opencli',
@@ -105,7 +105,7 @@ const agentTools = [
       isSetupDone: (doctorOutput) => JSON.parse(doctorOutput).data?.extensionConnected === true,
     },
     setupNote:
-      "Chrome eklentisi bağlı değil, https://chromewebstore.google.com/detail/opencli/ildkmabpimmkaediidaifkhjpohdnifk adresinden kur ya da kuruluysa Chrome'u aç",
+      'The Chrome extension is disconnected. Install it from https://chromewebstore.google.com/detail/opencli/ildkmabpimmkaediidaifkhjpohdnifk or open Chrome if it is already installed.',
     skillRepo: 'jackwener/OpenCLI',
     skillNames: ['opencli-adapter-author', 'opencli-autofix', 'opencli-browser', 'opencli-usage'],
   },
@@ -139,14 +139,14 @@ const lspServers = [
     toolCommand: 'gopls',
     installCommands: { any: ['go', 'install', 'golang.org/x/tools/gopls@latest'] },
     installEnv: { GOTOOLCHAIN: 'local' },
-    failureHint: "Go sürümü gopls için eskiyse Go'yu elle güncelle",
+    failureHint: 'update Go manually if your version is too old for gopls',
   },
   {
     pluginId: 'jdtls-lsp@claude-plugins-official',
     toolCommand: 'jdtls',
     installCommands: { win32: ['scoop', 'install', 'jdtls'] },
     prerequisiteNames: { win32: ['java', 'python'] },
-    manualCommands: { darwin: "brew install jdtls, OpenJDK'yı da kurar" },
+    manualCommands: { darwin: 'brew install jdtls also installs OpenJDK' },
   },
   {
     pluginId: 'kotlin-lsp@claude-plugins-official',
@@ -249,32 +249,32 @@ const desktopApps = [
   { appName: 'CodexBar', appUrl: 'https://github.com/steipete/CodexBar/releases', platforms: ['darwin'] },
 ];
 const answerOptions = [
-  { answerOptionName: 'cc-switch-settings', answerOptionHelp: 'CC Switch ayarlarını kit/cc-switch/settings.json şablonundan uygular' },
+  { answerOptionName: 'cc-switch-settings', answerOptionHelp: 'Apply CC Switch settings from kit/cc-switch/settings.json.' },
   {
     answerOptionName: 'claude-settings',
-    answerOptionHelp: '~/.claude/settings.json içinde şablondan farklı ayarları şablonla değiştirir, no derse yalnızca eksikleri ekler',
+    answerOptionHelp: 'Overwrite differing values in ~/.claude/settings.json with template values. Use "no" to add only missing settings.',
   },
-  { answerOptionName: 'installed-plugins', answerOptionHelp: 'kurulu pluginleri günceller' },
-  { answerOptionName: 'missing-plugins', answerOptionHelp: 'eksik pluginleri kurar' },
-  { answerOptionName: 'missing-tools', answerOptionHelp: 'eksik araçları kurar' },
-  { answerOptionName: 'repo-hooks', answerOptionHelp: "macOS'ta bu reponun git hook'larını açar, varsayılan yanıtı no" },
-  { answerOptionName: 'retired-plugins', answerOptionHelp: "artık kullanılmayan pluginleri ve Codex'te başka marketplace'ten gelmiş kopyaları kaldırır" },
+  { answerOptionName: 'installed-plugins', answerOptionHelp: 'Update installed plugins.' },
+  { answerOptionName: 'missing-plugins', answerOptionHelp: 'Install missing plugins.' },
+  { answerOptionName: 'missing-tools', answerOptionHelp: 'Install missing tools.' },
+  { answerOptionName: 'repo-hooks', answerOptionHelp: 'Enable Git hooks for this repository on macOS (default: no).' },
+  { answerOptionName: 'retired-plugins', answerOptionHelp: 'Remove retired plugins and duplicate Codex plugins from other marketplaces.' },
 ];
 const answerOptionValues = ['yes', 'no'];
 
 const statusLabels = {
-  check: 'denetleniyor',
-  error: 'hata',
-  install: 'kuruluyor',
-  keep: 'korundu',
-  link: 'bağlandı',
-  manual: 'elle',
-  ok: 'tamam',
-  relink: 'yenilendi',
-  remove: 'kaldırılıyor',
-  setup: 'ayarlanıyor',
-  skip: 'atlandı',
-  update: 'güncellendi',
+  check: 'checking',
+  error: 'error',
+  install: 'installing',
+  keep: 'kept',
+  link: 'linked',
+  manual: 'manual',
+  ok: 'ok',
+  relink: 'relinked',
+  remove: 'removing',
+  setup: 'setting up',
+  skip: 'skipped',
+  update: 'updated',
 };
 const statusLabelWidth = Math.max(...Object.values(statusLabels).map((statusLabel) => statusLabel.length));
 
@@ -325,7 +325,7 @@ function reportLinkFailure(message) {
 function createLink(linkPath, targetPath) {
   const linkStat = readLinkStat(linkPath);
   if (linkStat && !linkStat.isSymbolicLink()) {
-    reportLinkFailure(`${linkPath} bağlantı değil, onu başka yere taşıyıp bu scripti yeniden çalıştır`);
+    reportLinkFailure(`${linkPath} is not a symbolic link. Move it elsewhere and rerun this script.`);
     return;
   }
   if (linkStat && readLinkTarget(linkPath) === normalizePath(targetPath)) {
@@ -360,7 +360,7 @@ function hasCommand(command) {
 
 function isAppPresent(appCommand, skippedLabel) {
   if (hasCommand(appCommand)) return true;
-  printStatus('skip', `${skippedLabel}, ${appCommand} komutu yok`);
+  printStatus('skip', `${skippedLabel} (${appCommand} command not found)`);
   return false;
 }
 
@@ -389,7 +389,7 @@ function refreshPath() {
 
 async function enableRepoHooks() {
   if (process.platform !== 'darwin' || !existsSync(join(repoPath, '.git'))) return;
-  const repoHooksLabel = `git hook'ları ${repoHooksPath}`;
+  const repoHooksLabel = `Git hooks in ${repoHooksPath}`;
   const gitConfigCommand = ['git', '-C', repoPath, 'config'];
   const currentHooksPath = runCommand([...gitConfigCommand, '--get', 'core.hooksPath'], 'pipe').stdout?.trim();
   if (currentHooksPath === repoHooksPath) {
@@ -397,30 +397,30 @@ async function enableRepoHooks() {
     return;
   }
   if (currentHooksPath) {
-    setupNotes.push(`${repoHooksLabel}: git şu an ${currentHooksPath} klasörünü kullanıyor, değiştirmek için repoda git config core.hooksPath ${repoHooksPath} çalıştır`);
+    setupNotes.push(`Git currently uses ${currentHooksPath}. To switch to ${repoHooksPath}, run git config core.hooksPath ${repoHooksPath} in this repository.`);
     return;
   }
-  if (!(await askYesNo("Bu repodaki her commit'e CC Switch skill listesini ekleyen git hook'u açılsın mı?", 'repo-hooks', false))) {
+  if (!(await askYesNo('Enable the Git hook that includes the CC Switch skill list in every commit in this repository?', 'repo-hooks', false))) {
     printStatus('skip', repoHooksLabel);
     return;
   }
   printStatus('setup', repoHooksLabel);
-  if (runCommand([...gitConfigCommand, 'core.hooksPath', repoHooksPath]).status !== 0) reportInstallFailure(`${repoHooksLabel} açılamadı`);
+  if (runCommand([...gitConfigCommand, 'core.hooksPath', repoHooksPath]).status !== 0) reportInstallFailure(`Could not enable ${repoHooksLabel}`);
 }
 
 function listDesktopAppSteps() {
   return desktopApps
     .filter(({ platforms }) => !platforms || platforms.includes(process.platform))
     .filter(({ appName }) => process.platform !== 'darwin' || !existsSync(join('/Applications', `${appName}.app`)))
-    .map(({ appName, appUrl }) => `${appName}: ${process.platform === 'darwin' ? 'uygulamayı' : 'uygulama yoksa'} ${appUrl} adresinden kur`);
+    .map(({ appName, appUrl }) => `Install ${appName} from ${appUrl}${process.platform === 'darwin' ? '' : ' if it is missing'}`);
 }
 
 function printManualSteps() {
-  const formatManualStep = (stepSubject, manualCommand) => (manualCommand ? `${stepSubject} kur (${manualCommand})` : `${stepSubject} kur`);
+  const formatManualStep = (stepSubject, manualCommand) => `Install ${stepSubject}${manualCommand ? ` (${manualCommand})` : ''}`;
   const installerSteps = [...blockedToolsByInstaller].map(([installerLabel, toolCommands]) => {
     const installerStep = formatManualStep(installerLabel, manualCommandsByTool.get(installerLabel));
     manualCommandsByTool.delete(installerLabel);
-    return `${installerStep}, sonra ${toolCommands.join(', ')} için bu scripti yeniden çalıştır`;
+    return `${installerStep}, then rerun this script to install ${toolCommands.join(', ')}.`;
   });
   const toolSteps = [...manualCommandsByTool].map(([toolCommand, manualCommand]) => formatManualStep(toolCommand, manualCommand));
   for (const manualStep of [...installerSteps, ...toolSteps, ...setupNotes, ...listDesktopAppSteps()]) printStatus('manual', manualStep);
@@ -453,7 +453,7 @@ function noteToolSkills({ toolCommand, skillRepo, skillNames = [] }) {
   if (!skillRepo || !hasCommand(toolCommand)) return;
   const missingSkillNames = skillNames.filter((skillName) => !existsSync(join(ccSwitchSkillsPath, skillName)));
   if (missingSkillNames.length === 0) return;
-  setupNotes.push(`${toolCommand}: skill'i araçla gelmiyor, CC Switch'in Skills sayfasında ${skillRepo} reposundan ${missingSkillNames.join(', ')} kur`);
+  setupNotes.push(`${toolCommand} does not include its skills. In CC Switch, open Skills and install ${missingSkillNames.join(', ')} from ${skillRepo}.`);
 }
 
 function readToolPlan({ toolCommand, installCommands = {}, prerequisiteNames = {} }, plannedToolCommands = new Set()) {
@@ -502,17 +502,17 @@ function installTool(tool, isInstallApproved) {
   }
   printStatus('install', `${toolCommand}: ${installCommand.join(' ')}`);
   if (runCommand(installCommand, 'inherit', installEnv).status !== 0) {
-    reportInstallFailure(`${toolCommand}: ${installCommand.join(' ')} başarısız oldu${failureHint ? ` (${failureHint})` : ''}`);
+    reportInstallFailure(`${toolCommand}: ${installCommand.join(' ')} failed${failureHint ? ` (${failureHint})` : ''}`);
     return;
   }
   refreshPath();
   if (!hasCommand(toolCommand)) {
-    reportInstallFailure(`${toolCommand} kuruldu ama PATH'te yok, yeni bir terminal açıp bu scripti yeniden çalıştır`);
+    reportInstallFailure(`${toolCommand} is installed but missing from PATH. Open a new terminal and rerun this script.`);
     return;
   }
   for (const setupCommand of setupCommands) {
     printStatus('setup', `${toolCommand}: ${setupCommand.join(' ')}`);
-    if (runCommand(setupCommand, 'inherit', setupEnv).status !== 0) reportInstallFailure(`${toolCommand}: ${setupCommand.join(' ')} başarısız oldu`);
+    if (runCommand(setupCommand, 'inherit', setupEnv).status !== 0) reportInstallFailure(`${toolCommand}: ${setupCommand.join(' ')} failed`);
   }
   noteToolSetup(tool, true);
 }
@@ -537,13 +537,13 @@ function linkAgentReachSkill() {
   if (!existsSync(ccSwitchSkillPath)) {
     const linkReply = runAgentReach(['skill', 'link', ccSwitchSkillsPath]);
     if (!linkReply.ok) {
-      reportInstallFailure(`agent-reach skill'i CC Switch'e bağlanamadı${formatAgentReachError(linkReply)}`);
+      reportInstallFailure(`Could not link the agent-reach skill to CC Switch${formatAgentReachError(linkReply)}`);
       return;
     }
     printStatus('link', ccSwitchSkillPath);
   }
   if (hasCommand('agy') && !existsSync(join(agySkillsPath, 'agent-reach'))) {
-    setupNotes.push("agent-reach: skill'i Antigravity'de yok, CC Switch'in Skills sayfasında içe aktarıp Antigravity'yi aç");
+    setupNotes.push('Antigravity is missing the agent-reach skill. In CC Switch, open Skills, import agent-reach and enable it for Antigravity.');
   }
 }
 
@@ -552,7 +552,7 @@ function syncAgentReachChannels() {
   const doctorReply = runAgentReach(['doctor']);
   const channelReports = doctorReply.result?.channels;
   if (!Array.isArray(channelReports)) {
-    reportInstallFailure(`agent-reach kanalları okunamadı${formatAgentReachError(doctorReply)}`);
+    reportInstallFailure(`Could not read the agent-reach channel list${formatAgentReachError(doctorReply)}`);
     return;
   }
   const addedChannelNames = new Set(channelReports.filter(({ status }) => status !== 'not_added').map(({ channel }) => channel));
@@ -560,7 +560,7 @@ function syncAgentReachChannels() {
   for (const channelName of [...addedChannelNames].filter((addedChannelName) => !listedChannelNames.has(addedChannelName))) {
     printStatus('remove', `agent-reach ${channelName}`);
     const removeReply = runAgentReach(['remove', channelName]);
-    if (!removeReply.ok) reportInstallFailure(`agent-reach ${channelName} kaldırılamadı${formatAgentReachError(removeReply)}`);
+    if (!removeReply.ok) reportInstallFailure(`Could not remove the ${channelName} channel from agent-reach${formatAgentReachError(removeReply)}`);
   }
   for (const { channelName, isLoginNeeded } of agentReachChannels) {
     if (addedChannelNames.has(channelName)) {
@@ -570,11 +570,11 @@ function syncAgentReachChannels() {
     printStatus('install', `agent-reach ${channelName}`);
     const addReply = runAgentReach(['add', channelName]);
     if (!addReply.ok) {
-      reportInstallFailure(`agent-reach ${channelName} eklenemedi${formatAgentReachError(addReply)}`);
+      reportInstallFailure(`Could not add the ${channelName} channel to agent-reach${formatAgentReachError(addReply)}`);
       continue;
     }
     if (isLoginNeeded && !runAgentReach(['login', channelName, '--import-existing']).ok) {
-      setupNotes.push(`agent-reach ${channelName}: agent-reach login ${channelName} çalıştır, açılan pencerede siteye giriş yap`);
+      setupNotes.push(`Run agent-reach login ${channelName} and sign in to the site in the window that opens.`);
     }
   }
 }
@@ -625,7 +625,7 @@ function readPluginMarketplaceName(pluginId) {
 function addMarketplaces(clientCommand, marketplaces) {
   const addedMarketplaces = listMarketplaces(clientCommand);
   if (!addedMarketplaces) {
-    reportInstallFailure(`${clientCommand} marketplace listesi okunamadı`);
+    reportInstallFailure(`Could not read the ${clientCommand} marketplace list`);
     return;
   }
   const addedMarketplaceNames = new Set(addedMarketplaces.map((marketplace) => marketplace.name));
@@ -636,7 +636,7 @@ function addMarketplaces(clientCommand, marketplaces) {
       continue;
     }
     printStatus('install', marketplaceLabel);
-    if (runCommand([clientCommand, 'plugin', 'marketplace', 'add', marketplaceSource]).status !== 0) reportInstallFailure(`${marketplaceLabel} eklenemedi`);
+    if (runCommand([clientCommand, 'plugin', 'marketplace', 'add', marketplaceSource]).status !== 0) reportInstallFailure(`Could not add ${marketplaceLabel}`);
   }
 }
 
@@ -645,7 +645,7 @@ function refreshMarketplaces(clientCommand, refreshVerb, marketplaceNames) {
     const marketplaceLabel = `${clientCommand} marketplace ${marketplaceName}`;
     printStatus('check', marketplaceLabel);
     const refreshRun = runCommand([clientCommand, 'plugin', 'marketplace', refreshVerb, marketplaceName, '--json'], pluginUpdateStdio);
-    if (refreshRun.status !== 0) reportInstallFailure(`${marketplaceLabel} güncellenemedi`);
+    if (refreshRun.status !== 0) reportInstallFailure(`Could not update ${marketplaceLabel}`);
   }
 }
 
@@ -663,14 +663,14 @@ function installPlugin(pluginLabel, isInstalled, installCommand) {
   }
   printStatus('install', pluginLabel);
   if (runCommand(installCommand).status === 0) return true;
-  reportInstallFailure(`${pluginLabel} kurulamadı`);
+  reportInstallFailure(`Could not install ${pluginLabel}`);
   return false;
 }
 
 function removePlugin(pluginLabel, removeCommand) {
   printStatus('remove', pluginLabel);
   if (runCommand(removeCommand).status === 0) return true;
-  reportInstallFailure(`${pluginLabel} kaldırılamadı`);
+  reportInstallFailure(`Could not remove ${pluginLabel}`);
   return false;
 }
 
@@ -684,7 +684,7 @@ function removeAgyPlugin(pluginId) {
 
 async function removeRetiredPlugins(appCommand, retiredPluginIds, installedPluginIds, removeAppPlugin) {
   for (const pluginId of retiredPluginIds.filter((retiredPluginId) => installedPluginIds.includes(retiredPluginId))) {
-    if (await askYesNo(`${appCommand} ${pluginId} artık kullanılmıyor, kaldırılsın mı?`, 'retired-plugins')) removeAppPlugin(pluginId);
+    if (await askYesNo(`${appCommand} no longer uses ${pluginId}. Remove it?`, 'retired-plugins')) removeAppPlugin(pluginId);
     else printStatus('keep', `${appCommand} ${pluginId}`);
   }
 }
@@ -698,14 +698,14 @@ function updateClaudePlugin(pluginId) {
   const pluginLabel = `claude ${pluginId}`;
   const updateReply = readPluginCommandReply('claude', ['update', pluginId, '--scope', 'user'], pluginUpdateStdio);
   if (updateReply) return reportPluginUpdate(pluginLabel, updateReply.oldVersion, updateReply.newVersion);
-  reportInstallFailure(`${pluginLabel} güncellenemedi`);
+  reportInstallFailure(`Could not update ${pluginLabel}`);
   return false;
 }
 
 function updateClaudePlugins(pluginIds) {
   refreshMarketplaces('claude', 'update', pluginIds.map(readPluginMarketplaceName));
   const updatedPluginIds = pluginIds.filter(updateClaudePlugin);
-  if (updatedPluginIds.length > 0) setupNotes.push('claude: güncellenen pluginler yüklensin diye açık sohbetleri yeniden başlat');
+  if (updatedPluginIds.length > 0) setupNotes.push('Restart open Claude chats to load the updated plugins.');
 }
 
 async function installClaudePlugins(claudePlugins, isInstallApproved, isUpdateApproved) {
@@ -729,7 +729,7 @@ function readCodexConfigText() {
 function noteCodexHookReview(pluginId, isUpdated) {
   if (!codexHookPluginIds.includes(pluginId)) return;
   if (!isUpdated && readCodexConfigText().includes(`[hooks.state."${pluginId}:`)) return;
-  setupNotes.push(`codex ${pluginId}: ChatGPT uygulamasında Settings > Hooks sayfasını aç, bu pluginin hook'unu onayla`);
+  setupNotes.push(`In ChatGPT, open Settings > Hooks and approve the hook for the Codex plugin ${pluginId}.`);
 }
 
 function blockCodexPluginImport(pluginId) {
@@ -772,18 +772,18 @@ function updateCodexPlugin(codexPlugin, upgradedPlugins) {
   }
   const sourceManifestPath = join(codexPlugin.source.path, '.claude-plugin', 'plugin.json');
   if (!existsSync(sourceManifestPath)) {
-    reportInstallFailure(`${pluginLabel} güncellenemedi, ${sourceManifestPath} yok`);
+    reportInstallFailure(`Could not update ${pluginLabel}. Missing file: ${sourceManifestPath}`);
     return false;
   }
   const { version: sourceVersion } = readJsonFile(sourceManifestPath);
   if (sourceVersion === installedVersion) return reportPluginUpdate(pluginLabel, installedVersion, sourceVersion);
   if (codexPlugin.enabled === false) {
-    printStatus('keep', `${pluginLabel} ${installedVersion}, kapalı olduğu için güncellenmedi`);
+    printStatus('keep', `${pluginLabel} ${installedVersion} (update skipped because the plugin is disabled)`);
     return false;
   }
   const addReply = readPluginCommandReply('codex', ['add', pluginId], pluginUpdateStdio);
   if (addReply) return reportPluginUpdate(pluginLabel, installedVersion, addReply.version);
-  reportInstallFailure(`${pluginLabel} güncellenemedi`);
+  reportInstallFailure(`Could not update ${pluginLabel}`);
   return false;
 }
 
@@ -798,7 +798,7 @@ async function installCodexPlugins(codexPlugins, isInstallApproved, isUpdateAppr
     const isInstalled = Boolean(installedPlugin);
     const copyPluginIds = listCodexPluginCopyIds(codexPlugins, pluginId);
     const copyPluginsText = copyPluginIds.join(', ');
-    if (copyPluginIds.length > 0 && !(await askYesNo(`codex ${copyPluginsText} kaldırılıp yerine ${pluginId} kurulsun mu?`, 'retired-plugins'))) {
+    if (copyPluginIds.length > 0 && !(await askYesNo(`Replace ${copyPluginsText} with ${pluginId} in Codex?`, 'retired-plugins'))) {
       printStatus('keep', `codex ${copyPluginsText}`);
       continue;
     }
@@ -852,15 +852,15 @@ async function installOpencodePlugins(opencodePluginNames, isInstallApproved) {
     const isInstalled = !missingPluginIds.includes(modName);
     if (!isInstalled && !isInstallApproved) continue;
     createLink(join(opencodePluginsPath, modName), join(repoPluginsPath, modName));
-    if (!isInstalled) setupNotes.push(`opencode ${modName}: OpenCode uygulamasını yeniden başlat, bu plugini sorduğunda Enable'a bas`);
+    if (!isInstalled) setupNotes.push(`Restart OpenCode and click Enable when prompted about ${modName}.`);
   }
 }
 
 function readPluginPlan({ appCommand, updatablePluginIds, listAppPlugins, listMissingPluginIds, installAppPlugins }) {
-  if (!isAppPresent(appCommand, `${appCommand} pluginleri`)) return null;
+  if (!isAppPresent(appCommand, `${appCommand} plugins`)) return null;
   const appPlugins = listAppPlugins();
   if (!appPlugins) {
-    reportInstallFailure(`${appCommand} plugin listesi okunamadı`);
+    reportInstallFailure(`Could not read the ${appCommand} plugin list`);
     return null;
   }
   const missingPluginIds = listMissingPluginIds(appPlugins);
@@ -872,15 +872,15 @@ async function installPlugins() {
   const pluginPlans = pluginApps.map(readPluginPlan).filter(Boolean);
   const missingPluginsText = pluginPlans
     .filter(({ missingPluginIds }) => missingPluginIds.length > 0)
-    .map(({ appCommand, missingPluginIds }) => `${appCommand} için ${missingPluginIds.map(readPluginName).join(', ')}`)
+    .map(({ appCommand, missingPluginIds }) => `${missingPluginIds.map(readPluginName).join(', ')} for ${appCommand}`)
     .join('; ');
-  const isInstallApproved = missingPluginsText === '' || (await askYesNo(`Eksik pluginler: ${missingPluginsText}. Kurulsun mu?`, 'missing-plugins'));
-  if (!isInstallApproved) setupNotes.push(`Eksik pluginler kurulmadı (${missingPluginsText}), kurmak için bu scripti yeniden çalıştır`);
+  const isInstallApproved = missingPluginsText === '' || (await askYesNo(`Install missing plugins (${missingPluginsText})?`, 'missing-plugins'));
+  if (!isInstallApproved) setupNotes.push(`Rerun this script to install the skipped plugins (${missingPluginsText}).`);
   const updatableAppsText = pluginPlans
     .filter(({ isUpdatable }) => isUpdatable)
     .map(({ appCommand }) => appCommand)
     .join(', ');
-  const isUpdateApproved = updatableAppsText !== '' && (await askYesNo(`Kurulu pluginler güncellensin mi (${updatableAppsText})?`, 'installed-plugins'));
+  const isUpdateApproved = updatableAppsText !== '' && (await askYesNo(`Update installed plugins for ${updatableAppsText}?`, 'installed-plugins'));
   for (const { appPlugins, installAppPlugins } of pluginPlans) await installAppPlugins(appPlugins, isInstallApproved, isUpdateApproved);
 }
 
@@ -917,13 +917,13 @@ async function askYesNo(questionText, answerOptionName, isYesDefault = true) {
     return answerOptionValue === 'yes';
   }
   if (!process.stdin.isTTY) {
-    console.log(`${questionText} ${isYesDefault ? 'yes' : 'no'} (terminal yok)`);
+    console.log(`${questionText} ${isYesDefault ? 'yes' : 'no'} (no terminal)`);
     return isYesDefault;
   }
   const questionInterface = createInterface({ input: process.stdin, output: process.stdout });
   try {
     const answerText = (await questionInterface.question(`${questionText} ${isYesDefault ? '[Y/n]' : '[y/N]'} `)).trim().toLowerCase();
-    return answerText === '' ? isYesDefault : ['y', 'yes', 'e', 'evet'].includes(answerText);
+    return answerText === '' ? isYesDefault : ['y', 'yes'].includes(answerText);
   } catch {
     console.log('');
     return false;
@@ -953,11 +953,11 @@ async function applySettingsTemplate({ templatePath, settingsPath, answerOptionN
       return;
     }
     if (ownerProcessName && isProcessRunning(ownerProcessName)) {
-      setupNotes.push(`${ownerAppName}: ${settingsPath} güncellenmedi, uygulamayı kapatıp bu scripti yeniden çalıştır`);
+      setupNotes.push(`Could not update ${settingsPath} while ${ownerAppName} is running. Close the app and rerun this script.`);
       return;
     }
     const changedSettingKeys = listChangedSettingKeys(currentSettings, templateSettings);
-    const changedSettingsText = changedSettingKeys.length > 0 ? ` Değişecek ayarlar: ${changedSettingKeys.join(', ')}.` : '';
+    const changedSettingsText = changedSettingKeys.length > 0 ? ` This will change ${changedSettingKeys.join(', ')}.` : '';
     let settingsToWrite = mergedSettings;
     if (confirmQuestion) {
       if (!(await askYesNo(`${confirmQuestion}${changedSettingsText}`, answerOptionName))) {
@@ -966,7 +966,7 @@ async function applySettingsTemplate({ templatePath, settingsPath, answerOptionN
       }
     } else if (
       changedSettingKeys.length > 0 &&
-      !(await askYesNo(`${settingsPath} içinde ${changedSettingKeys.join(', ')} ayarları şablondaki değerlerle değiştirilsin mi?`, answerOptionName))
+      !(await askYesNo(`Replace ${changedSettingKeys.join(', ')} in ${settingsPath} with the template values?`, answerOptionName))
     ) {
       settingsToWrite = mergeSettings(mergedSettings, currentSettings);
       if (isDeepStrictEqual(settingsToWrite, currentSettings)) {
@@ -985,23 +985,23 @@ async function applySettingsTemplate({ templatePath, settingsPath, answerOptionN
 function formatHelpText() {
   const helpRows = [
     ...answerOptions.map(({ answerOptionName, answerOptionHelp }) => [`--${answerOptionName} ${answerOptionValues.join('|')}`, answerOptionHelp]),
-    ['-h, --help', 'bu yardımı gösterir'],
+    ['-h, --help', 'Show this help.'],
   ];
   const helpColumnWidth = Math.max(...helpRows.map(([helpOptionText]) => helpOptionText.length));
   return [
-    'Kullanım: node kur.mjs [seçenekler]',
+    'Usage: node setup.mjs [options]',
     '',
-    'Makineyi kurar, defalarca çalıştırmak güvenlidir. kit/ klasörünü bağlar, ayar şablonlarını uygular,',
-    'eksik araçları ve pluginleri kurar, kurulu pluginleri günceller, agent-reach kanallarını listesiyle eşitler,',
-    'elle yapılacak adımları en sonda yazar.',
-    'codex komutu yoksa ChatGPT uygulamasının içindekini ~/.local/bin klasörüne bağlar.',
-    'claude, codex ve agy komutlarından hangisi varsa onun kendi plugin listesini kurar, olmayanı atlar.',
-    'claude yoksa Claude ayar şablonunu ve LSP araçlarını da atlar.',
+    'Set up this machine. You can safely rerun the script. It links kit/, applies settings templates,',
+    'installs missing tools and plugins, updates installed plugins and syncs agent-reach channels',
+    'with the list in this script. It prints any remaining manual steps at the end.',
+    'If the codex command is missing, the script links the copy in the ChatGPT app to ~/.local/bin.',
+    'The script installs plugins for each available command (claude, codex, agy and opencode).',
+    'Without claude, it also skips the Claude settings template and LSP tools.',
     '',
-    'Bir şey kurmadan, kaldırmadan ya da var olan bir değeri değiştirmeden önce Y/n diye sorar. Terminal yoksa',
-    "(örneğin onu bir ajan çalıştırıyorsa) soramaz ve yes sayar. Yalnızca repo-hooks sorusunun varsayılanı no'dur.",
-    'agent-reach kanallarını eşitlerken sormaz.',
-    'Bir soruyu önceden yanıtlamak için seçeneğini ver:',
+    'The script asks before installing or removing software or overwriting existing settings.',
+    'Without a terminal, it uses the default answer of "yes" except for --repo-hooks, which defaults to "no".',
+    'It syncs agent-reach channels without asking.',
+    'Use these options to answer prompts in advance.',
     '',
     ...helpRows.map(([helpOptionText, helpDescription]) => `  ${helpOptionText.padEnd(helpColumnWidth)}  ${helpDescription}`),
   ].join('\n');
@@ -1019,11 +1019,11 @@ function readCommandOptions() {
       .map(({ answerOptionName }) => answerOptionName)
       .filter((answerOptionName) => parsedOptions[answerOptionName] !== undefined && !answerOptionValues.includes(parsedOptions[answerOptionName]));
     if (invalidOptionNames.length > 0) {
-      throw new Error(`${invalidOptionNames.map((answerOptionName) => `--${answerOptionName}`).join(', ')} yalnızca ${answerOptionValues.join(' ya da ')} alır`);
+      throw new Error(`Use ${answerOptionValues.join(' or ')} for ${invalidOptionNames.map((answerOptionName) => `--${answerOptionName}`).join(', ')}.`);
     }
     return parsedOptions;
   } catch (optionError) {
-    console.error(`hata: ${optionError.message}\n\n${formatHelpText()}`);
+    console.error(`error: ${optionError.message}\n\n${formatHelpText()}`);
     process.exit(1);
   }
 }
@@ -1042,13 +1042,13 @@ for (const { commandName, commandPath } of bundledCommands) {
   if (!hasCommand(commandName) && existsSync(commandPath)) createLink(join(userBinPath, commandName), commandPath);
 }
 for (const settingsTemplate of settingsTemplates) await applySettingsTemplate(settingsTemplate);
-const tools = [...baseTools, ...(isAppPresent('claude', 'LSP araçları') ? lspServers : []), ...agentTools];
+const tools = [...baseTools, ...(isAppPresent('claude', 'LSP tools') ? lspServers : []), ...agentTools];
 const installableToolCommands = listInstallableToolCommands(tools);
 const isToolInstallApproved =
-  installableToolCommands.length === 0 || (await askYesNo(`${installableToolCommands.join(', ')} eksik, kurulsun mu?`, 'missing-tools'));
+  installableToolCommands.length === 0 || (await askYesNo(`Install missing tools (${installableToolCommands.join(', ')})?`, 'missing-tools'));
 for (const tool of tools) installTool(tool, isToolInstallApproved);
 for (const tool of tools) noteToolSkills(tool);
-if (declinedToolCommands.length > 0) setupNotes.push(`${declinedToolCommands.join(', ')} kurulmadı, kurmak için bu scripti yeniden çalıştır`);
+if (declinedToolCommands.length > 0) setupNotes.push(`Rerun this script to install the skipped tools (${declinedToolCommands.join(', ')}).`);
 linkAgentReachSkill();
 syncAgentReachChannels();
 await installPlugins();
