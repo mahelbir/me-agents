@@ -5,6 +5,9 @@
 - **A tool, an app setting or an app plugin for the user's machine:** it goes into the lists in `setup.mjs` or a settings
   template in `kit/`, never onto one machine by hand. Read `docs/setup.md` first, and before any other change to
   `setup.mjs`. To only use the script, run `node setup.mjs --help`.
+- **CC Switch:** Read the [CLI README](https://raw.githubusercontent.com/SaladDay/cc-switch-cli/refs/heads/main/README.md) first.
+  Use the installed CLI if it supports the requested operation and the desktop app's database schema.
+  Otherwise, provide manual instructions. Never downgrade the database.
 - **The user's global agent instructions**, such as `~/.claude/CLAUDE.md`: read `docs/global-instructions.md` before
   changing them, as several apps share one text.
 
