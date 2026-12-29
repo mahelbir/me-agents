@@ -989,6 +989,12 @@ function listSettingChanges(currentSettings, templateSettings, settingKeyPrefix 
   });
 }
 
+function mergeOpencodePlugins(localPlugins, templatePlugins) {
+  const packageName = (plugin) => (typeof plugin === 'string' ? plugin : plugin.package)?.replace(/@[^/]+$/, '');
+  const managedNames = new Set(templatePlugins.map(packageName));
+  return [...localPlugins.filter((plugin) => !managedNames.has(packageName(plugin))), ...templatePlugins];
+}
+
 function readJsonSettings(settingsPath, templateSettings) {
   const settings = existsSync(settingsPath) ? readJsonFile(settingsPath) : {};
   if (!isPlainObject(settings)) throw new Error('Expected a JSON object.');
@@ -1011,6 +1017,9 @@ async function applySettingsTemplate({ name, files, appCommand, ownerProcessName
       const { platformSettings = {}, ...sharedSettings } = readJsonFile(join(repoKitPath, name, templateName));
       const templateSettings = mergeSettings(sharedSettings, platformSettings[process.platform] ?? {});
       const { settings, write } = await readSettings(settingsPath, templateSettings);
+      if (name === 'opencode' && Array.isArray(settings.plugins) && templateSettings.plugins) {
+        templateSettings.plugins = mergeOpencodePlugins(settings.plugins, templateSettings.plugins);
+      }
       const changes = listSettingChanges(settings, templateSettings);
       if (changes.length === 0) printStatus('ok', settingsPath);
       else plans.push({ settingsPath, changes, write });

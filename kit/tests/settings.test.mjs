@@ -159,7 +159,8 @@ test('settings-only preserves local fields, asks once per app and adds missing s
   const opencodePath = 'config/opencode/opencode.json';
   putFile(cliPath, '{"trustedWorkspaces":["local"],"colorScheme":"light"}');
   putFile(appPath, '{"userSettings":{"contextUsageIndicatorEnabled":false,"remoteControlHostname":"local"}}');
-  putFile(opencodePath, '{"mcp":{"custom":{"token":"local-secret"}},"compaction":{"auto":false}}');
+  const localPlugins = ['local-plugin', { package: '@org/other@1', options: { local: true } }];
+  putFile(opencodePath, JSON.stringify({ mcp: { custom: { token: 'local-secret' } }, compaction: { auto: false }, plugins: localPlugins }));
   putFile('.claude/settings.json', '{"env":{"LOCAL":"existing"}}');
   const firstRun = runSetup('--antigravity-settings', 'no', '--opencode-settings', 'no');
   assert.equal(firstRun.status, 0, firstRun.stderr);
@@ -169,6 +170,7 @@ test('settings-only preserves local fields, asks once per app and adds missing s
   assert.equal(JSON.parse(readFile(cliPath)).showFeedbackSurvey, false);
   assert.equal(JSON.parse(readFile(appPath)).userSettings.contextUsageIndicatorEnabled, false);
   assert.equal(JSON.parse(readFile(opencodePath)).compaction.auto, false);
+  assert.deepEqual(JSON.parse(readFile(opencodePath)).plugins, localPlugins);
   assert.equal(JSON.parse(readFile('.claude/settings.json')).env.LOCAL, 'existing');
   assert.equal(existsSync(join(home, '.agents', 'kit')), false);
   assert.equal(existsSync(join(home, '.cc-switch', 'settings.json')), false);
@@ -178,6 +180,10 @@ test('settings-only preserves local fields, asks once per app and adds missing s
   assert.deepEqual(JSON.parse(readFile(cliPath)).trustedWorkspaces, ['local']);
   assert.equal(JSON.parse(readFile(appPath)).userSettings.remoteControlHostname, 'local');
   assert.equal(JSON.parse(readFile(opencodePath)).compaction.auto, true);
+  const { plugins } = JSON.parse(readFile(opencodePath));
+  assert.deepEqual(plugins.slice(0, -1), localPlugins);
+  assert.match(plugins.at(-1).package, /^opencode-plugin-bridge@/);
+  assert.deepEqual(plugins.at(-1).options, { codex: false, copilot: false, commands: false, agents: false, mcp: false, hooks: false, shell: false });
   assert.equal(JSON.parse(readFile(opencodePath)).mcp.custom.token, 'local-secret');
   assert.equal(JSON.parse(readFile('config/opencode/cli.json')).theme.mode, 'dark');
   const finalRun = runSetup();

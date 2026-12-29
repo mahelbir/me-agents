@@ -11,6 +11,10 @@ Settings flow from `kit/` to installed apps. Removing a key from a template leav
   CC Switch is the exception. Answering no skips its entire template.
 - Codex reads and writes the user layer of `config.toml` through its app server.
   Its JSON template lists only the keys to update, so local tables and comments survive.
+- Restart OpenCode after syncing [its settings](../kit/opencode/opencode.json).
+  OpenCode downloads [opencode-plugin-bridge](https://github.com/tinesoft/opencode-plugin-bridge)
+  and loads only the skills from enabled Claude Code plugins.
+  Leave those skills off in CC Switch for OpenCode.
 
 ## What goes where
 
