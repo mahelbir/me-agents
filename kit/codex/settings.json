@@ -1,8 +1,8 @@
 {
   "model": "gpt-6.3-astra",
   "model_reasoning_effort": "high",
-  "model_context_window": 872000,
-  "model_auto_compact_token_limit": 784800,
+  "model_context_window": 1000000,
+  "model_auto_compact_token_limit": 700000,
   "service_tier": "default",
   "project_doc_fallback_filenames": ["CLAUDE.md", "AGENTS.local.md", "CLAUDE.local.md"],
   "features": {
