@@ -1,11 +1,11 @@
-## Before writing a hook
+# Before writing a hook
 
 Read the hook docs of each app it runs in:
 
 - [Claude Code](https://code.claude.com/docs/en/hooks.md)
 - [Codex](https://learn.chatgpt.com/docs/hooks.md)
-- Antigravity: `~/.gemini/antigravity/builtin/skills/agy-customizations/docs/hooks.md`, with each tool's argument names
-  in [its docs](https://antigravity.google/docs/hooks.md)
+- [Antigravity](https://antigravity.google/docs/hooks.md):
+  `~/.gemini/antigravity/builtin/skills/agy-customizations/docs/hooks.md`
 - [OpenCode server hooks](https://opencode.ai/docs/build/plugins/server#hooks) run inside the server plugin.
 
 # Hooks
@@ -38,12 +38,12 @@ A **mod** is a plugin whose `hooks/hooks.json` names a hooks module in `modules`
 Keep all supported apps' files in the same plugin folder. An installed plugin sees only its own files.
 Use the rows that apply to this plugin.
 
-| App | Files in this repository | Installation |
-| --- | --- | --- |
-| Claude Code | `.claude-plugin/plugin.json` and, for hooks or mods, `hooks/hooks.json` | Shared marketplace |
-| Codex | `.codex-plugin/plugin.json` and any hooks it declares | Shared marketplace |
-| Antigravity | `.antigravity-plugin/plugin.json` and, for hooks, `hooks.json` at the plugin root | Plugin folder |
-| OpenCode | `package.json` exporting `./server`. A desktop label also exports `./gui-experimental` pointing to `plugin.toml`. | Linked folder |
+| App         | Files in this repository                                                                                          | Installation       |
+|-------------|-------------------------------------------------------------------------------------------------------------------|--------------------|
+| Claude Code | `.claude-plugin/plugin.json` and, for hooks or mods, `hooks/hooks.json`                                           | Shared marketplace |
+| Codex       | `.codex-plugin/plugin.json` and any hooks it declares                                                             | Shared marketplace |
+| Antigravity | `.antigravity-plugin/plugin.json` and, for hooks, `hooks.json` at the plugin root                                 | Plugin folder      |
+| OpenCode    | `package.json` exporting `./server`. A desktop label also exports `./gui-experimental` pointing to `plugin.toml`. | Linked folder      |
 
 Claude Code and Codex share one entry per published plugin in `.claude-plugin/marketplace.json`.
 An entry for Codex alone needs no Claude manifest. Folder installs need no catalog entry.
