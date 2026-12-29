@@ -17,7 +17,10 @@ Settings flow from `kit/` to installed apps. Removing a key from a template leav
 - A tool, marketplace or plugin goes into its list in the script, a plugin into the list of each app it runs in.
 - This repository's own plugins need no list entry: the script finds the ones with hooks, mods included, from their
   folders and manifests.
-- A plugin with only a skill reaches the user through CC Switch instead.
+- This repository's skill-only plugins reach the user through CC Switch.
+- Prefer a plugin for third-party skills when the app includes the plugin name in skill calls.
+  This keeps Matt Pocock's `mattpocock-skills:code-review` distinct from Claude Code's built-in `code-review`
+  and other skills with the same name.
 - In each app's template in `kit/`, include only settings you want to sync across devices, even if they match the
   app's defaults. Put OS-specific values in `platformSettings`. Leave out credentials, server definitions, trusted
   workspaces, permissions and local paths.

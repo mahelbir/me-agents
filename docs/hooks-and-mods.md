@@ -6,16 +6,20 @@ Read the hook docs of each app it runs in:
 - [Codex](https://learn.chatgpt.com/docs/hooks.md)
 - Antigravity: `~/.gemini/antigravity/builtin/skills/agy-customizations/docs/hooks.md`, with each tool's argument names
   in [its docs](https://antigravity.google/docs/hooks.md)
+- [OpenCode server hooks](https://opencode.ai/docs/build/plugins/server#hooks) run inside the server plugin.
 
 # Hooks
 
-- Every match starts a Node process, so give a hook the narrowest event and `matcher`, plus an `if` for the apps that
-  honour it.
+- For hooks that start a Node process on each match, choose the narrowest event and `matcher`.
+  Add an `if` condition where the app honours it.
 - The hook's script decides by itself whether a call concerns it, because the apps differ: Codex ignores a handler's
   `if`, and Antigravity has a hook system of its own, whose plugin install converts `hooks/hooks.json` but not the
   script. The script's tests feed it the input of each app.
-- A skill whose plugin ships hooks reaches Claude Code, Codex and Antigravity through that plugin and stays off for them
-  in CC Switch.
+- Claude Code, Codex and Antigravity load a plugin's bundled skill along with its hooks.
+  Keep that skill off in CC Switch for those apps to avoid duplicates.
+- OpenCode [discovers skills](https://opencode.ai/docs/skills/#discovery) separately from hooks.
+  Enable the skill in CC Switch for OpenCode unless the server plugin already
+  [registers it](https://opencode.ai/docs/build/plugins/server#skills).
 - What a plugin shares between apps goes to `~/.agents/data/<plugin>/`, as each app gives it a data folder of its own.
 - The first private plugin that ships hooks turns `~/.agents/private-plugins/` into a local marketplace to install it
   from.
