@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -10,7 +10,7 @@ const setupPath = fileURLToPath(new URL('../../setup.mjs', import.meta.url));
 const isWindows = process.platform === 'win32';
 
 function createMachine(testContext, commands = []) {
-  const home = mkdtempSync(join(tmpdir(), 'settings-test-'));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'settings-test-')));
   testContext.after(() => rmSync(home, { recursive: true, force: true }));
   const bin = join(home, 'bin');
   mkdirSync(bin);
@@ -29,14 +29,128 @@ function createMachine(testContext, commands = []) {
   const runSetup = (...args) => spawnSync(process.execPath, [setupPath, '--settings-only', '--cc-switch-settings', 'no', ...args], {
     cwd: home, env, encoding: 'utf8', timeout: 30000,
   });
-  function putFile(relativePath, fileText) {
+  function putFile(relativePath, fileText, options) {
     const filePath = join(home, relativePath);
     mkdirSync(dirname(filePath), { recursive: true });
-    writeFileSync(filePath, fileText);
+    writeFileSync(filePath, fileText, options);
   }
   const readFile = (relativePath) => readFileSync(join(home, relativePath), 'utf8');
   return { env, home, runSetup, putFile, readFile };
 }
+
+function createPluginMachine(testContext) {
+  const machine = createMachine(testContext);
+  const { home, env, putFile } = machine;
+  const repo = join(home, 'repo');
+  env.PATH = join(home, 'bin');
+  mkdirSync(repo);
+  copyFileSync(setupPath, join(repo, 'setup.mjs'));
+  symlinkSync(join(dirname(setupPath), 'kit'), join(repo, 'kit'), 'junction');
+  if (isWindows) putFile('bin/where.cmd', '@if not exist "%~dp0%1.cmd" exit /b 1');
+  else putFile('bin/which', '#!/bin/sh\ntest -x "$HOME/bin/$1"\n', { mode: 0o755 });
+  putFile('client.cjs', `
+const [app, command, ...args] = process.argv.slice(2);
+const reply = (payload) => console.log(JSON.stringify(payload));
+if (command === 'app-server') {
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    const { id } = JSON.parse(line);
+    if (id) reply({ id, result: { layers: [{ name: { type: 'user' }, config: {}, version: '1' }] } });
+  });
+} else if (command === 'plugin') {
+  require('node:fs').appendFileSync('calls', [app, ...args].join(' ') + '\\n');
+  if (args[0] === 'marketplace' && args[1] === 'list') reply([{ name: 'me-agents' }]);
+  else if (app === 'codex' && args[0] === 'list') reply(JSON.parse(process.env.INSTALLED_PLUGINS || '[]'));
+  else if (app === 'codex' && args[0] === 'add') reply({ version: '2.0.0' });
+  else reply([]);
+}`);
+  for (const app of ['claude', 'codex', 'agy', 'opencode']) {
+    if (isWindows) putFile(`bin/${app}.cmd`, `@"${process.execPath}" client.cjs ${app} %*`);
+    else putFile(`bin/${app}`, `#!/bin/sh\nexec "${process.execPath}" client.cjs ${app} "$@"\n`, { mode: 0o755 });
+  }
+  const addPlugin = (name, files) => {
+    for (const [file, contents] of Object.entries(files)) putFile(`repo/plugins/${name}/${file}`, JSON.stringify(contents));
+  };
+  const publishPlugins = (...names) => putFile('repo/.claude-plugin/marketplace.json', JSON.stringify({
+    name: 'me-agents', plugins: names.map((name) => ({ name, source: `./plugins/${name}` })),
+  }));
+  const runPlugins = () => spawnSync(process.execPath, [
+    join(repo, 'setup.mjs'), '--missing-plugins', 'yes', '--installed-plugins', 'yes', '--missing-tools', 'no',
+    '--cc-switch-settings', 'no', '--repo-hooks', 'no',
+  ], { cwd: home, env, encoding: 'utf8', timeout: 30000 });
+  return { ...machine, repo, addPlugin, publishPlugins, runPlugins };
+}
+
+test('setup selects plugins by app and requires a listing only for marketplace installs', (testContext) => {
+  const { home, repo, addPlugin, publishPlugins, runPlugins, readFile, putFile } = createPluginMachine(testContext);
+  addPlugin('claude-only', { '.claude-plugin/plugin.json': {}, 'hooks/hooks.json': { hooks: {} } });
+  addPlugin('codex-only', { '.codex-plugin/plugin.json': { hooks: './.codex-plugin/hooks.json' }, '.codex-plugin/hooks.json': {} });
+  addPlugin('agy-only', { '.antigravity-plugin/plugin.json': {}, 'hooks.json': {} });
+  addPlugin('opencode-only', { 'package.json': { exports: { './server': './server.mjs' } } });
+  addPlugin('unrelated', { 'package.json': { name: 'unrelated' } });
+  addPlugin('skill-only', { '.claude-plugin/plugin.json': {}, 'skills/demo/SKILL.md': 'Demo' });
+  addPlugin('unlisted', { '.claude-plugin/plugin.json': {}, '.codex-plugin/plugin.json': {}, 'hooks/hooks.json': {} });
+  publishPlugins('claude-only', 'codex-only', 'skill-only');
+  putFile('.t3/userdata/providers/antigravity/example/config/keep', '');
+  putFile('.gemini/config/plugins/agy-only/installed', '');
+  const setupRun = runPlugins();
+  assert.equal(setupRun.status, 0, setupRun.stderr);
+  const calls = readFile('calls').split('\n');
+  assert.deepEqual(calls.filter((line) => line.includes('@me-agents')).sort(), [
+    'claude install claude-only@me-agents --scope user',
+    'codex add codex-only@me-agents',
+  ]);
+  assert.deepEqual(calls.filter((line) => line.startsWith('agy install ') && line.includes(repo)), [
+    `agy install ${join(repo, 'plugins', 'agy-only')}`,
+  ]);
+  const pluginsPath = join(home, 'config/opencode/plugins');
+  assert.equal(realpathSync(join(pluginsPath, 'opencode-only')), realpathSync(join(repo, 'plugins/opencode-only')));
+  assert.equal(existsSync(join(pluginsPath, 'unrelated')), false);
+  assert.doesNotMatch(setupRun.stdout, /Enable when prompted about opencode-only/);
+  assert.equal(existsSync(join(home, '.t3/userdata/providers/antigravity/example/config/plugins/agy-only/installed')), true);
+});
+
+test('setup keeps IDE Selection in all four apps and Token Weather Usage in Claude alone', (testContext) => {
+  const { home, repo, runPlugins, readFile } = createPluginMachine(testContext);
+  for (const folder of ['plugins', '.claude-plugin']) symlinkSync(join(dirname(setupPath), folder), join(repo, folder), 'junction');
+  const setupRun = runPlugins();
+  assert.equal(setupRun.status, 0, setupRun.stderr);
+  const calls = readFile('calls');
+  assert.match(calls, /claude install ide-selection@me-agents/);
+  assert.match(calls, /claude install token-weather-usage@me-agents/);
+  assert.match(calls, /codex add ide-selection@me-agents/);
+  assert.ok(calls.includes(`agy install ${join(repo, 'plugins', 'ide-selection')}`));
+  assert.doesNotMatch(calls, /^(codex|agy) .*token-weather-usage/m);
+  assert.doesNotMatch(calls, /code-me@me-agents/);
+  const pluginsPath = join(home, 'config/opencode/plugins');
+  assert.ok(existsSync(join(pluginsPath, 'ide-selection')));
+  assert.ok(!existsSync(join(pluginsPath, 'token-weather-usage')));
+  assert.match(setupRun.stdout, /Enable when prompted about ide-selection/);
+});
+
+test('local Codex updates read the Codex version even without a Claude manifest', (testContext) => {
+  const { repo, env, addPlugin, publishPlugins, runPlugins, readFile, putFile } = createPluginMachine(testContext);
+  const names = ['codex-only', 'shared', 'disabled', 'current', 'legacy', 'portable'];
+  publishPlugins(...names);
+  for (const name of names) {
+    addPlugin(name, { '.codex-plugin/plugin.json': { version: name === 'current' ? '1.0.0' : '2.0.0' } });
+  }
+  addPlugin('shared', { '.claude-plugin/plugin.json': { version: '1.0.0' }, 'hooks/hooks.json': { modules: [] } });
+  putFile('legacy/.claude-plugin/plugin.json', '{"version":"2.0.0"}');
+  putFile('portable/plugin.json', '{"version":"2.0.0"}');
+  env.INSTALLED_PLUGINS = JSON.stringify(names.map((name) => ({
+    name, pluginId: `${name}@me-agents`, version: '1.0.0', enabled: name !== 'disabled',
+    marketplaceSource: { sourceType: 'local' },
+    source: { path: ['legacy', 'portable'].includes(name) ? join(env.HOME, name) : join(repo, 'plugins', name) },
+  })));
+  const setupRun = runPlugins();
+  assert.equal(setupRun.status, 0, setupRun.stderr);
+  assert.deepEqual(readFile('calls').split('\n').filter((line) => line.startsWith('codex add ') && line.includes('@me-agents')).sort(), [
+    'codex add codex-only@me-agents --json',
+    'codex add legacy@me-agents --json',
+    'codex add portable@me-agents --json',
+    'codex add shared@me-agents --json',
+  ]);
+});
 
 test('settings-only preserves local fields, asks once per app and adds missing settings on no', (testContext) => {
   const { home, runSetup, putFile, readFile } = createMachine(testContext, ['agy', 'opencode', 'claude']);

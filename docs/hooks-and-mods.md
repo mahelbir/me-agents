@@ -15,14 +15,12 @@ Read the hook docs of each app it runs in:
 - The hook's script decides by itself whether a call concerns it, because the apps differ: Codex ignores a handler's
   `if`, and Antigravity has a hook system of its own, whose plugin install converts `hooks/hooks.json` but not the
   script. The script's tests feed it the input of each app.
-- Claude Code, Codex and Antigravity load a plugin's bundled skill along with its hooks.
-  Keep that skill off in CC Switch for those apps to avoid duplicates.
+- When an app loads a skill through a plugin, keep that skill off for that app in CC Switch to avoid duplicates.
 - OpenCode [discovers skills](https://opencode.ai/docs/skills/#discovery) separately from hooks.
   Enable the skill in CC Switch for OpenCode unless the server plugin already
   [registers it](https://opencode.ai/docs/build/plugins/server#skills).
 - What a plugin shares between apps goes to `~/.agents/data/<plugin>/`, as each app gives it a data folder of its own.
-- The first private plugin that ships hooks turns `~/.agents/private-plugins/` into a local marketplace to install it
-  from.
+- For private plugins that need a marketplace, use `~/.agents/private-plugins/` as the local marketplace.
 
 # Mods
 
@@ -35,18 +33,21 @@ A **mod** is a plugin whose `hooks/hooks.json` names a hooks module in `modules`
 - Listen in the background with `$.http.stream` or `$.process.spawn`: Claude Code holds back the user's next message
   while a `$.http.fetch` or `$.process.run` is open.
 
-## A mod in other apps
+# Plugin manifests
 
-An installed plugin sees only its own files, so a mod that serves several apps stays in its one folder and gives each
-app its own manifest:
+Keep all supported apps' files in the same plugin folder. An installed plugin sees only its own files.
+Use the rows that apply to this plugin.
 
-| App         | Manifest                                                                                          |
-|-------------|---------------------------------------------------------------------------------------------------|
-| Codex       | `.codex-plugin/plugin.json`, with its hooks file beside it                                        |
-| Antigravity | `.antigravity-plugin/plugin.json`, with its hooks in the root `hooks.json`                        |
-| OpenCode    | the root `package.json`, whose exports name the server part and the desktop label's `plugin.toml` |
+| App | Files in this repository | Installation |
+| --- | --- | --- |
+| Claude Code | `.claude-plugin/plugin.json` and, for hooks or mods, `hooks/hooks.json` | Shared marketplace |
+| Codex | `.codex-plugin/plugin.json` and any hooks it declares | Shared marketplace |
+| Antigravity | `.antigravity-plugin/plugin.json` and, for hooks, `hooks.json` at the plugin root | Plugin folder |
+| OpenCode | `package.json` exporting `./server`. A desktop label also exports `./gui-experimental` pointing to `plugin.toml`. | Linked folder |
 
-Keep `plugin.json` out of the mod's root: Codex reads it first and refuses the schema Antigravity needs.
+Claude Code and Codex share one entry per published plugin in `.claude-plugin/marketplace.json`.
+An entry for Codex alone needs no Claude manifest. Folder installs need no catalog entry.
+Keep Antigravity's manifest in its own directory because Codex reads a root `plugin.json` first.
 
 OpenCode's API is in its [plugin docs](https://opencode.ai/docs/build/plugins). A plugin there runs inside OpenCode's
 own process, on Bun:
@@ -57,7 +58,7 @@ own process, on Bun:
 
 # Releasing
 
-- The version bump covers `.claude-plugin/plugin.json`, the manifests for other apps, `package.json` and the OpenCode
-  label's `plugin.toml`.
-- After an update, Codex skips the plugin's hook until the user approves it again, and OpenCode asks the user to enable
-  the label again. Tell the user.
+- Keep the version in sync across the manifests the plugin ships, including `package.json` and the desktop label's
+  `plugin.toml` when present.
+- After an update, tell the user to approve any Codex hooks again and re-enable the OpenCode desktop label if the
+  plugin has one.

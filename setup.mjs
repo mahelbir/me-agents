@@ -194,38 +194,32 @@ const lspServers = [
 const repoMarketplace = { marketplaceName: repoMarketplaceName, marketplaceSource: repoPath };
 const buildRepoPluginId = (pluginName) => `${pluginName}@${repoMarketplaceName}`;
 const buildRepoAgyPlugin = (pluginName) => ({ pluginId: pluginName, pluginSource: join(repoPluginsPath, pluginName) });
-const repoHooksFilePathParts = ['hooks', 'hooks.json'];
-const isRepoMod = (pluginName) => 'modules' in JSON.parse(readFileSync(join(repoPluginsPath, pluginName, ...repoHooksFilePathParts), 'utf8'));
-const repoHooksFilePluginNames = listDirectoryNames(repoPluginsPath, ...repoHooksFilePathParts);
-const repoModNames = repoHooksFilePluginNames.filter(isRepoMod);
-const repoHookPluginNames = repoHooksFilePluginNames.filter((pluginName) => !isRepoMod(pluginName));
-const listRepoModNames = (...markerPathParts) => repoModNames.filter((modName) => existsSync(join(repoPluginsPath, modName, ...markerPathParts)));
-const repoCodexModNames = listRepoModNames('.codex-plugin', 'plugin.json');
-const repoAgyModNames = listRepoModNames('.antigravity-plugin', 'plugin.json');
-const repoOpencodeModNames = listRepoModNames('package.json');
+const claudeManifestFile = join('.claude-plugin', 'plugin.json');
+const codexManifestFile = join('.codex-plugin', 'plugin.json');
+const repoPlugins = discoverRepoPlugins();
 const claudeCatalog = {
   marketplaces: [
-    repoMarketplace,
+    ...(repoPlugins.claude.length ? [repoMarketplace] : []),
     { marketplaceName: 'claude-code-warp', marketplaceSource: 'warpdotdev/claude-code-warp' },
     { marketplaceName: 'typescript-native-lsp', marketplaceSource: 'rubberduck-studio/typescript-native-lsp@v2.2.0' },
   ],
   pluginIds: [
     ...new Set(lspServers.map(({ pluginId }) => pluginId)),
-    ...[...repoModNames, ...repoHookPluginNames].map(buildRepoPluginId),
+    ...repoPlugins.claude.map(buildRepoPluginId),
     'mattpocock-skills@claude-plugins-official',
     'warp@claude-code-warp',
   ],
   retiredPluginIds: ['typescript-lsp@claude-plugins-official'],
 };
-const codexHookPluginIds = [...repoHookPluginNames, ...repoCodexModNames].map(buildRepoPluginId);
+const codexHookPluginIds = repoPlugins.codex.filter(({ hasHooks }) => hasHooks).map(({ name }) => buildRepoPluginId(name));
 const codexCatalog = {
   marketplaces: [repoMarketplace, { marketplaceName: 'mattpocock', marketplaceSource: 'mattpocock/skills' }],
-  pluginIds: [...codexHookPluginIds, 'mattpocock-skills@mattpocock'],
+  pluginIds: [...repoPlugins.codex.map(({ name }) => buildRepoPluginId(name)), 'mattpocock-skills@mattpocock'],
   retiredPluginIds: [],
 };
 const agyCatalog = {
   plugins: [
-    ...[...repoHookPluginNames, ...repoAgyModNames].map(buildRepoAgyPlugin),
+    ...repoPlugins.agy.map(buildRepoAgyPlugin),
     { pluginId: 'mattpocock-skills', pluginSource: 'https://github.com/mattpocock/skills' },
   ],
   retiredPluginIds: [],
@@ -369,6 +363,31 @@ function listDirectoryNames(parentPath, ...markerPathParts) {
   return readdirSync(parentPath, { withFileTypes: true })
     .filter((directoryEntry) => directoryEntry.isDirectory() && existsSync(join(parentPath, directoryEntry.name, ...markerPathParts)))
     .map((directoryEntry) => directoryEntry.name);
+}
+
+function discoverRepoPlugins() {
+  const marketplacePath = join(repoPath, '.claude-plugin', 'marketplace.json');
+  const marketplaceEntries = existsSync(marketplacePath) ? readJsonFile(marketplacePath).plugins : [];
+  const listedPaths = new Map(marketplaceEntries
+    .filter(({ source }) => typeof source === 'string')
+    .map(({ name, source }) => [name, resolve(repoPath, source)]));
+  const plugins = { claude: [], codex: [], agy: [], opencode: [] };
+  for (const name of listDirectoryNames(repoPluginsPath)) {
+    const pluginPath = join(repoPluginsPath, name);
+    const isListed = listedPaths.get(name) === pluginPath;
+    const hasFile = (...parts) => existsSync(join(pluginPath, ...parts));
+    if (isListed && hasFile(claudeManifestFile) && hasFile('hooks', 'hooks.json')) plugins.claude.push(name);
+    if (isListed && hasFile(codexManifestFile)) {
+      const manifest = readJsonFile(join(pluginPath, codexManifestFile));
+      plugins.codex.push({ name, hasHooks: Boolean(manifest.hooks) || hasFile('.codex-plugin', 'hooks.json') });
+    }
+    if (hasFile('.antigravity-plugin', 'plugin.json')) plugins.agy.push(name);
+    if (hasFile('package.json')) {
+      const { exports } = readJsonFile(join(pluginPath, 'package.json'));
+      if (exports?.['./server']) plugins.opencode.push({ name, hasGui: Boolean(exports['./gui-experimental']) });
+    }
+  }
+  return plugins;
 }
 
 function runCommand(commandParts, stdio = 'inherit', commandEnv = {}) {
@@ -792,9 +811,11 @@ function updateCodexPlugin(codexPlugin, upgradedPlugins) {
     const upgradedPlugin = upgradedPlugins.find((candidatePlugin) => candidatePlugin.pluginId === pluginId) ?? codexPlugin;
     return reportPluginUpdate(pluginLabel, installedVersion, upgradedPlugin.version);
   }
-  const sourceManifestPath = join(codexPlugin.source.path, '.claude-plugin', 'plugin.json');
-  if (!existsSync(sourceManifestPath)) {
-    reportInstallFailure(`Could not update ${pluginLabel}. Missing file: ${sourceManifestPath}`);
+  const sourceManifestPath = ['plugin.json', codexManifestFile, claudeManifestFile]
+    .map((manifestFile) => join(codexPlugin.source.path, manifestFile))
+    .find(existsSync);
+  if (!sourceManifestPath) {
+    reportInstallFailure(`Could not find a plugin manifest for ${pluginLabel} in ${codexPlugin.source.path}.`);
     return false;
   }
   const { version: sourceVersion } = readJsonFile(sourceManifestPath);
@@ -852,7 +873,7 @@ async function installAgyPlugins(agyPlugins, isInstallApproved, isUpdateApproved
 }
 
 function linkT3AgyPlugins() {
-  const installedPluginNames = [...repoHookPluginNames, ...repoAgyModNames].filter((pluginName) => existsSync(join(agyPluginsPath, pluginName)));
+  const installedPluginNames = repoPlugins.agy.filter((pluginName) => existsSync(join(agyPluginsPath, pluginName)));
   for (const profileName of listDirectoryNames(t3AgyProfilesPath, 'config')) {
     for (const pluginName of installedPluginNames) {
       createLink(join(t3AgyProfilesPath, profileName, 'config', 'plugins', pluginName), join(agyPluginsPath, pluginName));
@@ -861,20 +882,22 @@ function linkT3AgyPlugins() {
 }
 
 function listOpencodePlugins() {
-  return repoOpencodeModNames.filter((modName) => readLinkStat(join(opencodePluginsPath, modName)));
+  return repoPlugins.opencode.filter(({ name }) => readLinkStat(join(opencodePluginsPath, name))).map(({ name }) => name);
 }
 
 function listMissingOpencodePluginIds(opencodePluginNames) {
-  return repoOpencodeModNames.filter((modName) => !opencodePluginNames.includes(modName));
+  return repoPlugins.opencode.filter(({ name }) => !opencodePluginNames.includes(name)).map(({ name }) => name);
 }
 
 async function installOpencodePlugins(opencodePluginNames, isInstallApproved) {
-  const missingPluginIds = listMissingOpencodePluginIds(opencodePluginNames);
-  for (const modName of repoOpencodeModNames) {
-    const isInstalled = !missingPluginIds.includes(modName);
+  for (const { name, hasGui } of repoPlugins.opencode) {
+    const isInstalled = opencodePluginNames.includes(name);
     if (!isInstalled && !isInstallApproved) continue;
-    createLink(join(opencodePluginsPath, modName), join(repoPluginsPath, modName));
-    if (!isInstalled) setupNotes.push(`Restart OpenCode and click Enable when prompted about ${modName}.`);
+    const pluginPath = join(opencodePluginsPath, name);
+    createLink(pluginPath, join(repoPluginsPath, name));
+    if (!isInstalled && readLinkStat(pluginPath)) {
+      setupNotes.push(hasGui ? `Restart OpenCode and click Enable when prompted about ${name}.` : `Restart OpenCode to load ${name}.`);
+    }
   }
 }
 

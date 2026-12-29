@@ -15,8 +15,9 @@ Settings flow from `kit/` to installed apps. Removing a key from a template leav
 ## What goes where
 
 - A tool, marketplace or plugin goes into its list in the script, a plugin into the list of each app it runs in.
-- This repository's own plugins need no list entry: the script finds the ones with hooks, mods included, from their
-  folders and manifests.
+- Setup discovers this repository's plugins from [each app's files](hooks-and-mods.md#plugin-manifests).
+  For Claude Code hooks and mods and for Codex plugins, the catalog entry must match the folder name and path.
+  Antigravity and OpenCode use their own files even when the plugin has no Claude Code hooks.
 - This repository's skill-only plugins reach the user through CC Switch.
 - Prefer a plugin for third-party skills when the app includes the plugin name in skill calls.
   This keeps Matt Pocock's `mattpocock-skills:code-review` distinct from Claude Code's built-in `code-review`
@@ -38,6 +39,8 @@ Settings flow from `kit/` to installed apps. Removing a key from a template leav
 
 - Codex has no update command for a single plugin. Upgrading a Git marketplace updates its plugins, while a plugin from
   a local marketplace is added again, which turns a disabled one back on, so the script leaves a disabled one as it is.
-- OpenCode's CLI installs no local folder, so a mod is linked into its plugins folder.
+  For local updates, setup reads the version from the root `plugin.json`, then the Codex manifest, then the Claude
+  manifest, using the first file it finds.
+- OpenCode loads local plugins from links into this checkout. Keep the checkout in place.
 - T3 Code's Antigravity profiles load no plugin of the user's, so the ones from this repository are linked into them.
 - A command that a desktop app ships inside itself is linked to `~/.local/bin`, so it updates with its app.
