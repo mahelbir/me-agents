@@ -59,7 +59,7 @@ round.
 - When parallel agents share one worktree, they run no git. You check each agent's diff and commit, adding files one
   by one by name. This prevents `index.lock` races and one agent's files slipping into another's commit.
 - For separate worktrees, commit each completed change on its branch and merge those branches into the job branch
-  before final review. Preserve the task commits.
+  before final review. Keep the task commits intact for review.
 - Once no parallel agent is left, a sequential agent may make its own commits.
 
 ## Task review and fix round
@@ -105,5 +105,6 @@ round.
    from [section 8](../SKILL.md#8-review). Pass the list of deferred small findings as a note.
 2. Hand all of review-me's findings to **one** fix agent. Do not open an agent per finding.
 3. Check briefly yourself by summing up your decisions, or, after a large fix, run one thorough re-review.
-4. Run the full suite on the final branch, then follow [section 9](../SKILL.md#9-commit-and-merge) for merge and cleanup.
+4. As conductor, follow [section 9](../SKILL.md#9-commit-and-merge) once for the whole job.
+   Group commits across tasks, test the grouped tip, merge and clean up.
 5. Carry every `Decision:` line from the log into the report, with who made it.

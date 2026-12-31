@@ -166,20 +166,22 @@ it: never pass your decision off as the user's.
 
 ## 9. Commit and merge
 
-- **Small:** commit to the current branch. Add files one by one by name, never `git add .`. Commit once the user
-  approves.
-- **Medium and Large:** commit on the job branch as each small, coherent change passes its relevant tests.
-  Follow the repo's commit style. Each commit should work without later commits.
-  Add review fixes as new commits. Preserve the original commits and their IDs through the merge.
-
-Once the full test suite and review-me pass, merge the tested commit into `main` yourself.
 Always ask before pushing.
+
+**Small:** stay on the current branch. Add files one by one by name, never `git add .`.
+Commit once the user approves. Go straight to the report.
+
+**Medium and Large:** record the starting commit when you create the job branch.
+Commit each coherent change as its tests pass. Keep review fixes separate until review ends.
+Once review-me passes, follow [commit grouping](references/commit-grouping.md)
+to squash the job into **one commit per topic** and test the grouped tip.
+Merge only that tested tip into `main` yourself.
 
 1. On `main`, use `git merge --ff-only <tested-tip>`.
 2. Only if the histories diverged, start a merge on a clean `main` with
    `git merge --no-ff --no-commit <tested-tip>`. Run the full suite on the combined changes before committing the merge.
-   On conflict, abort the merge and ask the user. If tests fail, abort the merge and fix the job on its branch
-   before retrying.
+   On conflict, abort the merge and ask the user. If tests fail, abort the merge, fix the original job branch
+   and repeat review, grouping and testing before retrying.
 
 ### Cleanup after merge
 
@@ -187,11 +189,15 @@ In every mode, the user pre-approves removing the local branches and worktrees c
 Once all the work is on `main`, clean up without asking.
 
 1. Verify each branch tip and worktree HEAD with `git merge-base --is-ancestor <tip> main`.
+   Squashing can change commit IDs. For an original job or task branch, accept a tip outside `main` only if
+   it still matches its recorded ID, is an ancestor of the reviewed tip, and the grouped tip is on `main`
+   with the same Git tree as the reviewed tip.
 2. Check each worktree with `git status --short --ignored`.
    Keep any worktree with staged or unstaged changes. Inspect untracked and ignored files, including
    directory contents. Only unchanged copies from the main folder and reproducible outputs may remain.
 3. From the main checkout, remove the worktrees, then delete the branches with `git branch -d`.
-   Never force removal of a worktree or branch or delete files to make it pass.
+   Use `git branch -D` only for an original branch that still passes the squash exception in step 1.
+   Never force worktree removal or delete files to make it pass.
 
 If you cannot verify the merge, keep everything.
 If a worktree has unsaved work or removal fails, keep it and its branch.
