@@ -30,20 +30,28 @@ the user leaves open. A preference for the whole job applies across roles.
 
 ## 2. Pick the size
 
-Pick the size before starting and state it in one line in the chat. Example: "Size: Medium. I am opening one branch,
-I write the code, review-me runs at the end."
+Before editing, size the whole agreed job, including earlier messages and work already started.
+Identify the behaviours that change, their callers and the checks each needs.
+Count a change and its tests as one part. Two parts are independent if each can be implemented
+and verified without waiting for the other, even after a shared prerequisite.
+Check the rows from top to bottom and take the first match.
 
 | Size | When | Isolation | Who writes the code | Decisions | Review |
 | --- | --- | --- | --- | --- | --- |
-| **Small** | A question, one file or a few files in one area, a job a few commands finish | None: work on the current branch | Main chat | One question, only for a truly unclear point | The tests, and one look at the diff yourself |
-| **Medium** | It has several parts, but they are done in order; nothing needs to run at the same time | One branch in the main folder | Main chat | grill-me | review-me at the end of the job |
-| **Large** | Parts that are independent and can be done at the same time; a long job | Worktree | Subagents; the main chat orchestrates | grill-me | One task reviewer per task, then one final reviewer via review-me |
+| **Large** | Two or more independent implementation parts, or a long job requiring several stages | Worktree | Subagents coordinated by the main chat | grill-me | One task reviewer per task, then one final reviewer via review-me |
+| **Medium** | Several dependent parts, or a shared change that needs verification across areas | One branch in the main folder | Main chat | grill-me | review-me at the end of the job |
+| **Small** | A question or one contained change whose effects and checks stay in one area | Current branch | Main chat | One question, only for a truly unclear point | Tests and your own diff review |
 
-- When unsure, pick the smaller size. If the job grows, step the size up and say so in one line.
+State the size, the reason and the workflow in one line. If the scope is unclear, inspect the callers
+before choosing. Reassess when the scope grows and switch workflows before the next edit.
+File count, line count and the order you plan to work in do not determine size.
+For example, replacing test helpers and independently changing how two apps find their workspace
+is Large even if both edits are short.
+
 - **A Small job** has no branch, worktree or log file; the main chat writes the code. A subagent opens only for
   research (section 3). Sending an agent to change a few lines makes the job longer and breaks the user's flow.
-- **In a Medium job** the main chat writes the code (Matt's `implement`, superpowers' `executing-plans` pattern): the
-  parts depend on each other and one context sees them all. Subagents serve research (section 3).
+- **In a Medium job** the main chat keeps the implementation and its checks in one context.
+  Subagents serve research (section 3).
 - **For a Large job**, first read [references/job-large.md](references/job-large.md). The orchestration details live
   there.
 

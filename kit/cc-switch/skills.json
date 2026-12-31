@@ -22,6 +22,7 @@
   {"name":"opencli-autofix","repoUrl":"https://github.com/jackwener/OpenCLI","apps":["agy","claude","codex","opencode"]},
   {"name":"opencli-browser","repoUrl":"https://github.com/jackwener/OpenCLI","apps":["agy","claude","codex","opencode"]},
   {"name":"opencli-usage","repoUrl":"https://github.com/jackwener/OpenCLI","apps":["agy","claude","codex","opencode"]},
+  {"name":"readback","repoUrl":"https://github.com/backnotprop/bro","apps":["agy","claude","codex","opencode"]},
   {"name":"report-me","repoUrl":"https://github.com/mahelbir/me-agents","apps":["agy","claude","codex","opencode"]},
   {"name":"review-me","repoUrl":"https://github.com/mahelbir/me-agents","apps":["agy","claude","codex","opencode"]},
   {"name":"security-audit","repoUrl":"https://github.com/cloudflare/security-audit-skill","apps":["agy","claude","codex","opencode"]},
