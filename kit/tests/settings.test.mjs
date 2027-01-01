@@ -349,3 +349,222 @@ test('Codex edits only selected TOML keys in CODEX_HOME and keeps unrelated tabl
   assert.ok(readFile(configPath).includes(localSection));
   assert.equal(existsSync(join(env.HOME, '.codex', 'config.toml')), false);
 });
+
+function createAgentMachine(t, apps = [], commandMode = 0o755) {
+  const machine = createMachine(t, apps);
+  const {home, env, putFile, runScript} = machine;
+  const repo = join(home, 'repo');
+  const bin = join(home, '.local', 'bin');
+  env.PATH = [bin, env.PATH].join(delimiter);
+  putFile('repo/agents/sample.local.json', JSON.stringify({
+    root: '../../external project', instructions: 'role.md', command: 'tool.mjs', mcp: '.mcp.json',
+  }));
+  putFile('external project/role.md', '# Örnek\n\nCheck samples.\n\nPrivate instructions.');
+  putFile('external project/.mcp.json', '{"mcpServers":{}}');
+  putFile('external project/tool.mjs', '#!/usr/bin/env node\nconsole.log(process.cwd());\n', {mode: commandMode});
+  copyFileSync(setupPath, join(repo, 'setup.mjs'));
+  const kit = join(repo, 'kit');
+  mkdirSync(join(kit, 'agents'), {recursive: true});
+  copyFileSync(join(dirname(setupPath), 'kit/agents/install.mjs'), join(kit, 'agents/install.mjs'));
+  for (const folder of ['scripts', 'codex']) {
+    symlinkSync(join(dirname(setupPath), 'kit', folder), join(kit, folder), 'junction');
+  }
+  mkdirSync(join(home, '.agents'), {recursive: true});
+  symlinkSync(kit, join(home, '.agents/kit'), 'junction');
+  return {
+    ...machine,
+    runSetup: (...args) => runScript(join(repo, 'setup.mjs'), ...args),
+    syncMcp: (...files) => runScript(join(home, '.agents/kit/agents/install.mjs'), ...files),
+  };
+}
+
+test('skill refresh follows the exact MCP source and only updates installed personal roles', t => {
+  const {home, putFile, readFile, runSetup, syncMcp} = createAgentMachine(t, ['claude', 'agy', 'codex']);
+  const source = 'external project/.mcp.json';
+  const claude = '.claude/agents/sample.md';
+  const agy = '.gemini/config/agents/sample.md';
+  const codex = 'codex-home/agents/sample.toml';
+  putFile('repo/agents/other/agent.md', '# Other\n\nUnrelated role.');
+  const setup = runSetup('--agents');
+  assert.equal(setup.status, 0, setup.stderr);
+  const before = readFile(claude);
+  putFile('.claude/agents/other.md', 'handwritten');
+  putFile(codex, 'keep my edits');
+  putFile('repo/agents/new.local.json', readFile('repo/agents/sample.local.json'));
+  putFile('unrelated/.mcp.json', '{"mcpServers":{}}');
+  putFile(source, '{"mcpServers":{"added":{"url":"https://added.invalid/mcp"}}}');
+  assert.equal(syncMcp('unrelated/.mcp.json').status, 0);
+  assert.equal(readFile(claude), before);
+  const updated = syncMcp(join(home, source));
+  assert.equal(updated.status, 0, updated.stderr);
+  for (const file of [claude, agy]) assert.match(readFile(file), /added\.invalid/);
+  assert.equal(readFile(codex), 'keep my edits');
+  assert.equal(readFile('.claude/agents/other.md'), 'handwritten');
+  assert.equal(existsSync(join(home, '.claude/agents/new.md')), false);
+  assert.equal(syncMcp(source).status, 0);
+  putFile(source, '{"mcpServers":{}}');
+  assert.equal(syncMcp(source).status, 0);
+  assert.equal(readFile(claude), before);
+  assert.doesNotMatch(readFile(agy), /mcpServers/);
+});
+
+test('a failed refresh preserves existing role files and does not reveal project credentials', t => {
+  const {putFile, readFile, runSetup, syncMcp} = createAgentMachine(t, ['claude', 'agy']);
+  const source = 'external project/.mcp.json';
+  const claude = '.claude/agents/sample.md';
+  const agy = '.gemini/config/agents/sample.md';
+  assert.equal(runSetup('--agents').status, 0);
+  const before = readFile(claude);
+  putFile(source, '{"mcpServers":private-fixture}');
+  const malformed = syncMcp(source);
+  assert.equal(malformed.status, 1);
+  assert.match(malformed.stderr, /Invalid JSON/);
+  assert.doesNotMatch(malformed.stderr, /private-fixture/);
+  for (const server of [
+    {command: 'node', args: ['private-fixture']},
+    {url: 'https://example.invalid/mcp', headersHelper: 'private-fixture'},
+    {url: 'https://private-fixture@example.invalid/mcp'},
+  ]) {
+    putFile(source, JSON.stringify({mcpServers: {demo: server}}));
+    const failed = syncMcp(source);
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, /plain HTTPS/);
+    assert.doesNotMatch(failed.stdout + failed.stderr, /private-fixture/);
+    assert.equal(readFile(claude), before);
+  }
+  putFile(source, '{"mcpServers":{"demo":{"url":"https://example.invalid/mcp"}}}');
+  putFile(agy, 'user edit');
+  const blocked = syncMcp(source);
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /Preserving unmanaged or edited/);
+  assert.equal(readFile(agy), 'user edit');
+  assert.equal(readFile(claude), before);
+});
+
+test('agent setup targets installed apps only, preserves unrelated files and keeps data on removal', (t) => {
+  const machine = createAgentMachine(t, ['claude', 'codex', 'agy']);
+  const {home, env, readFile, putFile, runSetup} = machine;
+  const bin = join(home, '.local', 'bin');
+  env.PATH = [env.PATH, dirname(process.execPath)].join(delimiter);
+  env.CLAUDE_CONFIG_DIR = join(home, '.claude');
+  const privateFile = 'external project/.mcp.json';
+  const endpoint = 'https://example.invalid/mcp';
+  const server = {type: 'http', url: endpoint};
+  putFile(privateFile, JSON.stringify({mcpServers: {demo: server}}));
+  putFile('.claude/agents/other.md', 'handwritten');
+  const setup = runSetup('--agents');
+  assert.equal(setup.status, 0, setup.stderr);
+  const claude = readFile('.claude/agents/sample.md');
+  const codex = readFile('codex-home/agents/sample.toml');
+  const agy = readFile('.gemini/config/agents/sample.md');
+  for (const definition of [claude, codex, agy]) {
+    assert.match(definition, /Örnek/);
+    assert.match(definition, /external project/);
+    assert.match(definition, /role\.md/);
+  }
+  assert.ok(claude.includes(JSON.stringify({demo: server})));
+  assert.ok(agy.includes(JSON.stringify({name: 'demo', serverUrl: endpoint})));
+  assert.doesNotMatch(codex, /example\.invalid|mcp_servers|mcpServers/);
+  const command = join(bin, isWindows ? 'sample.cmd' : 'sample');
+  const launched = spawnSync('sample', ['--help'], {cwd: home, env, shell: isWindows, encoding: 'utf8'});
+  assert.equal(launched.status, 0, launched.stderr);
+  assert.equal(launched.stdout.trim(), home);
+  const repeated = runSetup('--agents');
+  assert.equal(repeated.status, 0, repeated.stderr);
+  assert.doesNotMatch(repeated.stdout, /Installed /);
+  assert.equal(runSetup('--remove-agents', 'yes').status, 0);
+  assert.equal(readFile('.claude/agents/other.md'), 'handwritten');
+  assert.ok(readFile(privateFile).includes(endpoint));
+  assert.equal(existsSync(command), false);
+  assert.equal(existsSync(join(home, 'codex-home/agents/sample.toml')), false);
+});
+
+test('omitting mcp removes extra servers and ignores user files for private and shared roles', t => {
+  const {readFile, putFile, runSetup} = createAgentMachine(t, ['claude', 'agy']);
+  const reference = 'repo/agents/sample.local.json';
+  const config = JSON.parse(readFile(reference));
+  const serverFile = JSON.stringify({mcpServers: {demo: {url: 'https://example.invalid/mcp'}}});
+  putFile('external project/.mcp.json', serverFile);
+  const first = runSetup('--agents');
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(readFile('.claude/agents/sample.md'), /mcpServers/);
+
+  delete config.mcp;
+  putFile(reference, JSON.stringify(config));
+  putFile('repo/agents/shared/agent.md', '# Shared\n\nCheck shared files.');
+  putFile('.agents/data/agents/sample/mcp.json', serverFile);
+  putFile('.agents/data/agents/shared/mcp.json', serverFile);
+  const updated = runSetup('--agents');
+  assert.equal(updated.status, 0, updated.stderr);
+  for (const id of ['sample', 'shared']) {
+    for (const folder of ['.claude/agents', '.gemini/config/agents']) {
+      assert.doesNotMatch(readFile(`${folder}/${id}.md`), /mcpServers|example\.invalid/);
+    }
+    assert.equal(readFile(`.agents/data/agents/${id}/mcp.json`), serverFile);
+  }
+});
+
+test('setup preserves existing personal roles before installing any command', t => {
+  const {home, env, putFile, readFile, runSetup} = createAgentMachine(t, ['claude']);
+  env.CLAUDE_CONFIG_DIR = join(home, '.claude');
+  const file = '.claude/agents/sample.md';
+  putFile(file, 'local role');
+  const result = runSetup('--agents');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Preserving unmanaged/);
+  assert.equal(readFile(file), 'local role');
+  assert.equal(existsSync(join(home, '.local/bin/sample')), false);
+});
+
+test('setup skips missing apps and refuses to replace an edited role on update or removal', t => {
+  const {home, env, readFile, putFile, runSetup} = createAgentMachine(t, ['codex']);
+  const file = 'codex-home/agents/sample.toml';
+  const first = runSetup('--agents');
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(existsSync(join(home, '.claude/agents/sample.md')), false);
+  assert.equal(existsSync(join(home, '.gemini/config/agents/sample.md')), false);
+  putFile(file, 'edited role');
+  for (const args of [['--agents'], ['--remove-agents', 'yes']]) {
+    const outcome = runSetup(...args);
+    assert.equal(outcome.status, 1);
+    assert.equal(readFile(file), 'edited role');
+  }
+});
+
+test('setup does not replace a manually installed sample executable', t => {
+  const {putFile, readFile, runSetup} = createAgentMachine(t);
+  const file = '.local/bin/' + (isWindows ? 'sample.cmd' : 'sample');
+  putFile(file, 'my other command');
+  assert.equal(runSetup('--agents').status, 1);
+  assert.equal(readFile(file), 'my other command');
+});
+
+test('agent setup leaves a non-executable external command untouched', {skip: isWindows}, t => {
+  const {home, runSetup} = createAgentMachine(t, ['codex'], 0o600);
+  const script = join(home, 'external project/tool.mjs');
+  assert.equal(runSetup('--agents').status, 1);
+  assert.equal(statSync(script).mode & 0o777, 0o600);
+  assert.equal(existsSync(join(home, '.local/bin/sample')), false);
+});
+
+test('an unavailable external source does not remove the last installed role', t => {
+  const {readFile, putFile, runSetup} = createAgentMachine(t, ['codex']);
+  assert.equal(runSetup('--agents').status, 0);
+  const file = 'codex-home/agents/sample.toml';
+  const before = readFile(file);
+  assert.doesNotMatch(before, /Private instructions/);
+  putFile('repo/agents/sample.local.json', '{"root":"../../missing"}');
+  assert.equal(runSetup('--agents').status, 1);
+  assert.equal(readFile(file), before);
+});
+
+test('regular and external agents coexist but duplicate identifiers fail before writing', t => {
+  const {readFile, putFile, runSetup} = createAgentMachine(t, ['codex']);
+  putFile('repo/agents/local/agent.md', '# Local\n\nCheck local files.');
+  const first = runSetup('--agents');
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(readFile('codex-home/agents/local.toml'), /Check local files/);
+  putFile('repo/agents/sample/agent.md', '# Duplicate\n\nOther agent.');
+  assert.match(runSetup('--agents').stderr, /Duplicate agent ID/);
+  assert.match(readFile('codex-home/agents/sample.toml'), /Check samples/);
+});

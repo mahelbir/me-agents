@@ -7,13 +7,17 @@
 Run `node setup.mjs` for the full setup with prompts.
 With arguments, setup runs only the actions you name.
 Each option accepts `yes` to run or `no` to skip.
-Omitting the value uses the prompt default, `yes` for every option except `--repo-hooks`.
+Omitting the value uses the prompt default, `yes` except for `--repo-hooks` and `--remove-agents`.
 Run `node setup.mjs --help` for the full list.
 
 - `node setup.mjs --opencode-settings` applies only OpenCode preferences.
 - `node setup.mjs --missing-plugins --installed-plugins` installs and updates plugins across installed apps.
 - `node setup.mjs --links` links the kit and missing desktop commands.
+- `node setup.mjs --agents` installs personal roles and their optional global commands.
+- `node setup.mjs --remove-agents yes` removes unchanged managed entries and keeps user data.
 - `node setup.mjs --agent-reach` links the skill and syncs channels, including removal of unlisted channels.
+
+See [Personal agents](../../docs/personal-agents.md) for file locations and how setup resolves paths.
 
 ## Sync preferences
 

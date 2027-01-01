@@ -201,10 +201,12 @@ const answerOptions = {
   'missing-tools': 'Install missing tools.',
   'repo-hooks': 'Enable Git hooks for this repository on macOS.',
   links: 'Link kit/ and missing commands bundled with desktop apps.',
+  agents: 'Install personal agents and their commands.',
+  'remove-agents': 'Remove managed agents and commands, keeping agent data. Use --remove-agents yes.',
   impeccable: 'Restore owner execute permission on the Impeccable launcher in CC Switch.',
   'agent-reach': 'Link the Agent Reach skill and sync channels, removing unlisted channels.',
 };
-const optionDefaults = new Map(Object.keys(answerOptions).map((name) => [name, name === 'repo-hooks' ? 'no' : 'yes']));
+const optionDefaults = new Map(Object.keys(answerOptions).map((name) => [name, ['repo-hooks', 'remove-agents'].includes(name) ? 'no' : 'yes']));
 const commandOptions = readCommandOptions();
 if (commandOptions.help) {
   console.log(formatHelpText());
@@ -1174,6 +1176,17 @@ function readCommandOptions() {
 }
 
 if (shouldRun('links')) createLink(agentsKitPath, repoKitPath);
+const removeAgents = commandOptions['remove-agents'] === 'yes';
+if (removeAgents && shouldRun('agents')) throw new Error('Choose either --agents or --remove-agents yes.');
+if (removeAgents || await askYesNo('Install or update personal agents and their commands?', 'agents')) {
+  try {
+    const {installAgents} = await import('./kit/agents/install.mjs');
+    const apps = removeAgents ? [] : ['claude', 'codex', 'agy'].filter(app => isAppPresent(app, 'Personal agents'));
+    await installAgents({home: homePath, repo: repoPath, bin: userBinPath, apps, remove: removeAgents});
+  } catch (error) {
+    reportInstallFailure(error.message);
+  }
+}
 if (shouldRun('repo-hooks')) await enableRepoHooks();
 if (shouldRun('links') || shouldRun('missing-tools')) refreshPath();
 if (shouldRun('links')) {

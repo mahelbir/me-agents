@@ -1,11 +1,16 @@
 ---
 name: setup-project-mcp
-description: Add MCP servers to a project for Claude Code, Codex, Antigravity and OpenCode, keeping API keys in the OS credential store. Use instead of `mcp add` whenever the user wants an MCP server in a project, even if they give only its name, URL or install command, or wants an API key out of a project's MCP files. Not for a server meant for all of the user's projects.
+description: Add, update or remove project MCP servers for Claude Code, Codex, Antigravity and OpenCode. Use for project MCP setup, moving keys to the OS credential store, or syncing a manually edited project MCP file to personal agents. Excludes global server setup.
 argument-hint: "[server name, URL or docs link]"
 allowed-tools: Skill
 ---
 
 # Project MCP servers
+
+If the user only wants personal agents refreshed after a manual edit,
+go directly to [step 7](#7-refresh-personal-agents) with the named file.
+Use the project's `.mcp.json` when that is the only source in question.
+Leave project files and credentials untouched in this case.
 
 Add each server to every app's own project file by editing the file, so the setup travels with the repository. The files hold **key references** such as `{key:context7}`; each machine resolves a reference from its own credential store when an app connects.
 
@@ -205,7 +210,34 @@ This needs no key yet, so a server that fails to connect is fine here; one that 
 4. `opencode mcp list` shows the server. It answers `No MCP servers configured` while OpenCode still loads the project, so repeat it every few seconds, up to half a minute, until the server appears. It leaves a background `opencode-cli serve` running.
 5. Antigravity has no such command for project files, and its CLI opens a sign-in page when no one is signed in. Parse its JSON yourself and leave the rest to the user.
 
-## 7. Hand over to the user
+## 7. Refresh personal agents
+
+After checking the project files, run this step yourself once for all
+changed MCP JSON files, including renames and removals of server entries.
+Run it even if sign-in or key storage is pending.
+For a change to `.mcp.json`, run the following from the project root.
+
+```bash
+node "$HOME/.agents/kit/agents/install.mjs" .mcp.json
+```
+
+Replace the argument with the actual changed paths, quoting each separately.
+Use the absolute path to the same helper when the shell lacks `$HOME`.
+Skip this step if the helper is absent or no MCP JSON file changed, except
+that an explicit sync request always needs the helper and the selected file.
+If the helper is missing for an explicit sync, report that the linked kit
+is required. Never run full setup or install agents on the user's behalf here.
+
+Only previously installed Claude and Antigravity roles pointing to that
+exact file can change. Codex inherits the current session's servers.
+Report updated roles from the output. A successful silent run means no
+role needed an update. If the helper fails, report the project and agent
+results separately. Preserve manual edits, authentication and transport
+settings. The agent installer accepts plain HTTPS endpoints only.
+Never strip a helper, key reference or command to force a sync.
+For a sync-only request, stop here and suggest a new chat for updated roles.
+
+## 8. Hand over to the user
 
 Everything left needs them. Give them, in this order, leaving out 1 and 3 when no server has a key:
 

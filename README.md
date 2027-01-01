@@ -2,6 +2,8 @@
 
 My AI agent setup in one repository. It's also a plugin marketplace.
 
+See [Personal agents](docs/personal-agents.md) to set up agents across projects.
+
 ## Install
 
 There are three ways. Replace `<plugin-name>` with the name of a folder in [`plugins/`](plugins). A plugin that doesn't

@@ -1,5 +1,6 @@
 ## Read First
 
+- Before adding or changing a personal agent, read [Personal agents](docs/personal-agents.md).
 - **A hook, a mod, or a plugin's support:** read `.agents/docs/hooks-and-mods.md` before
   adding or changing it.
 - **A tool, an app setting or an app plugin for the user's machine:** it goes into the lists in `setup.mjs` or a settings
