@@ -7,6 +7,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { normalizePath } from './kit/scripts/storage.mjs';
 import { readCodexSettings } from './kit/codex/settings.mjs';
 
 const isWindows = process.platform === 'win32';
@@ -320,11 +321,6 @@ const manualCommandsByTool = new Map();
 const blockedToolsByInstaller = new Map();
 const prerequisiteResults = new Map();
 const declinedToolCommands = [];
-
-function normalizePath(pathValue) {
-  const resolvedPath = resolve(pathValue.replace(/^\\\\\?\\/, ''));
-  return isWindows ? resolvedPath.toLowerCase() : resolvedPath;
-}
 
 function readLinkStat(linkPath) {
   try {
@@ -1168,6 +1164,9 @@ function readCommandOptions() {
     if (invalidOptionNames.length > 0) {
       throw new Error(`Use yes or no for ${invalidOptionNames.map((name) => `--${name}`).join(', ')}.`);
     }
+    if (parsedOptions.agents === 'yes' && parsedOptions['remove-agents'] === 'yes') {
+      throw new Error('Choose either --agents or --remove-agents yes.');
+    }
     return parsedOptions;
   } catch (optionError) {
     console.error(`error: ${optionError.message}\n\n${formatHelpText()}`);
@@ -1175,23 +1174,23 @@ function readCommandOptions() {
   }
 }
 
+const initialPath = process.env.PATH ?? '';
 if (shouldRun('links')) createLink(agentsKitPath, repoKitPath);
+if (shouldRun('repo-hooks')) await enableRepoHooks();
+if (shouldRun('links') || shouldRun('missing-tools') || shouldRun('agents')) refreshPath();
+if (shouldRun('links')) {
+  for (const { commandName, commandPath } of bundledCommands) {
+    if (!hasCommand(commandName) && existsSync(commandPath)) createLink(join(userBinPath, commandName), commandPath);
+  }
+}
 const removeAgents = commandOptions['remove-agents'] === 'yes';
-if (removeAgents && shouldRun('agents')) throw new Error('Choose either --agents or --remove-agents yes.');
 if (removeAgents || await askYesNo('Install or update personal agents and their commands?', 'agents')) {
   try {
     const {installAgents} = await import('./kit/agents/install.mjs');
     const apps = removeAgents ? [] : ['claude', 'codex', 'agy'].filter(app => isAppPresent(app, 'Personal agents'));
-    await installAgents({home: homePath, repo: repoPath, bin: userBinPath, apps, remove: removeAgents});
+    await installAgents({home: homePath, repo: repoPath, bin: userBinPath, apps, remove: removeAgents, initialPath});
   } catch (error) {
     reportInstallFailure(error.message);
-  }
-}
-if (shouldRun('repo-hooks')) await enableRepoHooks();
-if (shouldRun('links') || shouldRun('missing-tools')) refreshPath();
-if (shouldRun('links')) {
-  for (const { commandName, commandPath } of bundledCommands) {
-    if (!hasCommand(commandName) && existsSync(commandPath)) createLink(join(userBinPath, commandName), commandPath);
   }
 }
 for (const settingsTemplate of settingsTemplates) {

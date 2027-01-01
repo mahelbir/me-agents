@@ -10,8 +10,11 @@ export function checkAlias(alias) {
   return alias;
 }
 
-export function remote(alias, command, {options = [], input, silent = false, check = true} = {}) {
-  const execution = runCommand('ssh', ['-o', 'BatchMode=yes', ...options, checkAlias(alias), command], {input, check});
+export function remote(alias, command, {options = [], input, silent = false, check = true, reportOutput = false} = {}) {
+  const execution = runCommand('ssh', ['-o', 'BatchMode=yes', ...options, checkAlias(alias), command], {input, check: check && !reportOutput});
+  if (check && reportOutput && execution.status !== 0) {
+    throw new Error([`ssh failed (${execution.status ?? execution.signal})`, execution.stdout, execution.stderr].filter(Boolean).join('\n'));
+  }
   if (!silent && execution.stderr) process.stderr.write(execution.stderr);
   return check ? execution.stdout.trimEnd() : execution;
 }

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { windowsLauncher } from '../agents/install.mjs';
 
 const setupPath = fileURLToPath(new URL('../../setup.mjs', import.meta.url));
 const isWindows = process.platform === 'win32';
@@ -377,6 +378,58 @@ function createAgentMachine(t, apps = [], commandMode = 0o755) {
     syncMcp: (...files) => runScript(join(home, '.agents/kit/agents/install.mjs'), ...files),
   };
 }
+
+test('first setup finds clients in the user bin even when the shell PATH omits it', {skip: isWindows}, t => {
+  const {home, env, readFile, runSetup} = createAgentMachine(t);
+  const bin = join(home, '.local/bin');
+  mkdirSync(bin, {recursive: true});
+  symlinkSync(process.execPath, join(bin, 'agy'));
+  env.PATH = env.PATH.split(delimiter).filter(entry => entry !== bin).join(delimiter);
+  const setup = runSetup('--links', '--agents');
+  assert.equal(setup.status, 0, setup.stderr);
+  assert.match(readFile('.gemini/config/agents/sample.md'), /Örnek/);
+  assert.ok(setup.stdout.includes('Add ' + bin + ' to PATH'));
+});
+
+test('incompatible agent flags fail before setup creates any link', t => {
+  const {home, runSetup} = createMachine(t);
+  const setup = runSetup('--links', '--agents', '--remove-agents', 'yes');
+  assert.equal(setup.status, 1);
+  assert.match(setup.stderr, /Choose either/);
+  assert.equal(existsSync(join(home, '.agents/kit')), false);
+});
+
+test('rerunning setup after a partial install recovers without losing ownership', t => {
+  const {home, env, readFile, runSetup} = createAgentMachine(t, ['claude', 'agy']);
+  const failure = `
+    import fs from 'node:fs/promises';
+    import {syncBuiltinESMExports} from 'node:module';
+    const rename = fs.rename;
+    fs.rename = (source, target) => {
+      if (target.includes('.gemini')) throw new Error('Simulated write failure');
+      return rename(source, target);
+    };
+    syncBuiltinESMExports();
+  `;
+  env.NODE_OPTIONS = '--import=data:text/javascript;base64,' + Buffer.from(failure).toString('base64');
+  const partial = runSetup('--agents');
+  delete env.NODE_OPTIONS;
+  assert.equal(partial.status, 1);
+  assert.match(partial.stderr, /Simulated write failure/);
+  assert.equal(existsSync(join(home, '.gemini/config/agents/sample.md')), false);
+  const retry = runSetup('--agents');
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.match(readFile('.claude/agents/sample.md'), /Örnek/);
+  assert.match(readFile('.gemini/config/agents/sample.md'), /Örnek/);
+  assert.equal(runSetup('--remove-agents', 'yes').status, 0);
+  assert.equal(existsSync(join(home, '.claude/agents/sample.md')), false);
+});
+
+test('Windows launchers preserve spaces, percent signs and user arguments', () => {
+  const launcher = windowsLauncher('C:/Test Path/%demo%/app.mjs');
+  assert.ok(launcher.includes('node "C:/Test Path/%%demo%%/app.mjs" %*'));
+  assert.match(launcher, /DisableDelayedExpansion/);
+});
 
 test('skill refresh follows the exact MCP source and only updates installed personal roles', t => {
   const {home, putFile, readFile, runSetup, syncMcp} = createAgentMachine(t, ['claude', 'agy', 'codex']);

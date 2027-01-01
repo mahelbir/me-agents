@@ -5,7 +5,7 @@ import {mkdir} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {delimiter, dirname, join, resolve} from 'node:path';
 import {runDirect} from '../scripts/cli.mjs';
-import {readOptional, withFileLock, writeAtomic} from '../scripts/storage.mjs';
+import {normalizePath, readOptional, withFileLock, writeAtomic} from '../scripts/storage.mjs';
 
 const digest = contents => createHash('sha256').update(contents).digest('hex');
 
@@ -32,7 +32,7 @@ function readDefinition(root, entry, home, mcpFiles) {
   if (local && !reference.root) throw new Error(`Missing agent root in ${path}`);
   const folder = local ? resolve(root, reference.root) : path;
   const mcpFile = reference.mcp && resolve(folder, reference.mcp);
-  if (mcpFiles && (!mcpFile || !existsSync(mcpFile) || !mcpFiles.has(realpathSync(mcpFile)))) return;
+  if (mcpFiles && (!mcpFile || !existsSync(mcpFile) || !mcpFiles.has(normalizePath(realpathSync(mcpFile))))) return;
   const source = resolve(folder, reference.instructions ?? 'agent.md');
   const command = !mcpFiles && reference.command ? resolve(folder, reference.command) : undefined;
   if (command && (!command.endsWith('.mjs') || !statSync(command).isFile())) {
@@ -80,8 +80,8 @@ export function windowsLauncher(script) {
   return `@echo off\r\nsetlocal DisableDelayedExpansion\r\nnode "${script.replaceAll('%', '%%')}" %*\r\n`;
 }
 
-function addWindowsPath(bin) {
-  if (process.env.PATH.split(delimiter).some(entry => entry.toLowerCase() === bin.toLowerCase())) return;
+function addWindowsPath(bin, initialPath) {
+  if (initialPath.split(delimiter).some(entry => entry && normalizePath(entry) === normalizePath(bin))) return;
   const command = [
     "$ErrorActionPreference='Stop'",
     "$p=[Environment]::GetEnvironmentVariable('Path','User')",
@@ -92,7 +92,7 @@ function addWindowsPath(bin) {
   console.log('Open a new terminal to use the installed commands.');
 }
 
-export async function installAgents({home, repo, bin, apps, remove = false, mcpFiles}) {
+export async function installAgents({home, repo, bin, apps, remove = false, mcpFiles, initialPath = process.env.PATH ?? ''}) {
   const root = join(repo, 'agents');
   if (!remove && !existsSync(root)) return;
   const folders = {
@@ -126,14 +126,18 @@ export async function installAgents({home, repo, bin, apps, remove = false, mcpF
   }
   if (mcpFiles && !targets.size) return;
   await withFileLock(statePath, async () => {
-    const previous = JSON.parse(await readOptional(statePath) ?? '{}');
+    const saved = JSON.parse(await readOptional(statePath) ?? '{}');
+    const currentPaths = new Map([...targets.keys()].map(file => [normalizePath(file), file]));
+    const previous = Object.fromEntries(Object.entries(saved).map(([file, hash]) =>
+      [currentPaths.get(normalizePath(file)) ?? file, hash]));
     const next = {...previous};
     const operations = [];
     for (const file of new Set([...targets.keys(), ...Object.keys(previous)])) {
       if (mcpFiles && (!targets.has(file) || !Object.hasOwn(previous, file))) continue;
-      const launcher = dirname(file) === bin && agentIdPattern.test(file.slice(bin.length + 1).replace(/\.cmd$/, ''));
+      const parent = normalizePath(dirname(file));
+      const launcher = parent === normalizePath(bin) && agentIdPattern.test(file.slice(bin.length + 1).replace(/\.cmd$/, ''));
       const link = launcher && !windows;
-      const app = Object.keys(folders).find(name => dirname(file) === folders[name]);
+      const app = Object.keys(folders).find(name => parent === normalizePath(folders[name]));
       if (!launcher && (!app || (!remove && !apps.includes(app)))) continue;
       const stat = lstatSync(file, {throwIfNoEntry: false});
       if (mcpFiles && !stat) continue;
@@ -144,17 +148,19 @@ export async function installAgents({home, repo, bin, apps, remove = false, mcpF
         if (digest(current) !== previous[file]) throw new Error('Preserving unmanaged or edited file: ' + file);
         if (contents === current) continue;
       }
-      if (contents === undefined) delete next[file];
-      else next[file] = digest(contents);
       operations.push(async () => {
         if (stat && (link || contents === undefined)) unlinkSync(file);
-        if (contents === undefined) return;
+        if (contents === undefined) {
+          delete next[file];
+          return;
+        }
         if (link) {
           await mkdir(bin, {recursive: true});
           symlinkSync(contents, file);
         } else {
           await writeAtomic(file, contents);
         }
+        next[file] = digest(contents);
         console.log('Installed', file);
       });
     }
@@ -164,10 +170,17 @@ export async function installAgents({home, repo, bin, apps, remove = false, mcpF
         accessSync(script, constants.X_OK);
       }
     }
-    for (const apply of operations) await apply();
-    if (operations.length) await writeAtomic(statePath, JSON.stringify(next, null, 2) + '\n');
-    if (commands.size && windows) addWindowsPath(bin);
-    if (commands.size && !windows && !process.env.PATH.split(delimiter).includes(bin)) {
+    let installed = 0;
+    try {
+      for (const apply of operations) {
+        await apply();
+        installed++;
+      }
+    } finally {
+      if (installed) await writeAtomic(statePath, JSON.stringify(next, null, 2) + '\n');
+    }
+    if (commands.size && windows) addWindowsPath(bin, initialPath);
+    if (commands.size && !windows && !initialPath.split(delimiter).includes(bin)) {
       console.log('Add ' + bin + ' to PATH to use the installed commands.');
     }
   });
@@ -178,6 +191,6 @@ await runDirect(import.meta.url, async files => {
   const home = homedir();
   await installAgents({
     home, repo: resolve(import.meta.dirname, '../..'), bin: join(home, '.local', 'bin'),
-    apps: ['claude', 'agy'], mcpFiles: new Set(files.map(file => realpathSync(file))),
+    apps: ['claude', 'agy'], mcpFiles: new Set(files.map(file => normalizePath(realpathSync(file)))),
   });
 });

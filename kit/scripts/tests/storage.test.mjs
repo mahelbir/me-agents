@@ -3,7 +3,15 @@ import {mkdtemp, readdir, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {readOptional, withFileLock, writeAtomic} from '../storage.mjs';
+import {normalizePath, readOptional, withFileLock, writeAtomic} from '../storage.mjs';
+
+test('Windows comparisons normalize casing, separators and extended paths without folding Unix paths', () => {
+  const expected = normalizePath('C:/Users/Ada/.ssh/config', 'win32');
+  assert.equal(normalizePath('c:\\users\\ADA\\.ssh\\config', 'win32'), expected);
+  assert.equal(normalizePath('\\\\?\\C:\\Users\\Ada\\.ssh\\config', 'win32'), expected);
+  assert.equal(normalizePath('\\\\?\\UNC\\Host\\Share\\File', 'win32'), normalizePath('//host/share/file', 'win32'));
+  assert.notEqual(normalizePath('/home/Ada', 'linux'), normalizePath('/home/ada', 'linux'));
+});
 
 test('concurrent changes are serialized and rejected changes preserve the last valid file', async t => {
   const folder = await mkdtemp(join(tmpdir(), 'depo ö '));

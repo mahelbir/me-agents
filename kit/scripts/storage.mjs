@@ -1,8 +1,14 @@
 import {randomUUID} from 'node:crypto';
 import {mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
-import {dirname, join} from 'node:path';
+import {dirname, join, posix, win32} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
+
+export function normalizePath(pathValue, platform = process.platform) {
+  if (platform !== 'win32') return posix.resolve(pathValue);
+  const path = pathValue.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, '');
+  return win32.resolve(path).toLowerCase();
+}
 
 export function agentDataPath(agentId, ...segments) {
   return join(homedir(), '.agents', 'data', 'agents', agentId, ...segments);

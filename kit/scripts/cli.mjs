@@ -4,11 +4,13 @@ import {createInterface} from 'node:readline/promises';
 import {Writable} from 'node:stream';
 import {fileURLToPath} from 'node:url';
 import {parseArgs, styleText} from 'node:util';
+import {normalizePath} from './storage.mjs';
 
-export function runCommand(command, args, {input, interactive = false, env = process.env, check = true} = {}) {
+export function runCommand(command, args, {input, interactive = false, discardOutput = false, env = process.env, check = true} = {}) {
+  const outputMode = discardOutput ? 'ignore' : 'pipe';
   const execution = spawnSync(command, args, {
     encoding: 'utf8', env, input, maxBuffer: 32 * 1024 * 1024,
-    stdio: interactive ? 'inherit' : [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    stdio: interactive ? 'inherit' : [input == null ? 'ignore' : 'pipe', outputMode, outputMode],
   });
   if (execution.error) throw execution.error;
   if (check && execution.status !== 0) {
@@ -27,7 +29,7 @@ export async function runCli(main, args = process.argv.slice(2)) {
 }
 
 export function runDirect(moduleUrl, main) {
-  if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(moduleUrl)) {
+  if (process.argv[1] && normalizePath(realpathSync(process.argv[1])) === normalizePath(fileURLToPath(moduleUrl))) {
     return runCli(main);
   }
 }
