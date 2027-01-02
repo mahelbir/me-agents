@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { normalizePath } from './kit/scripts/storage.mjs';
-import { readCodexSettings } from './kit/codex/settings.mjs';
+import { readCodexSettings } from './kit/harness/codex/settings.mjs';
 
 const isWindows = process.platform === 'win32';
 const homePath = homedir();
@@ -20,16 +20,19 @@ const opencodeSettingsPath = join(opencodeConfigPath, 'opencode.json');
 const settingsTemplates = [
   {
     name: 'claude',
+    templateDir: 'harness/claude',
     appCommand: 'claude',
     files: [{ templateName: 'settings.json', settingsPath: join(homePath, '.claude', 'settings.json') }],
   },
   {
     name: 'codex',
+    templateDir: 'harness/codex',
     appCommand: 'codex',
     files: [{ templateName: 'settings.json', settingsPath: codexConfigPath, readSettings: readCodexSettings }],
   },
   {
     name: 'antigravity',
+    templateDir: 'harness/antigravity',
     appCommand: 'agy',
     files: [
       { templateName: 'config.json', settingsPath: join(homePath, '.gemini', 'config', 'config.json') },
@@ -38,6 +41,7 @@ const settingsTemplates = [
   },
   {
     name: 'opencode',
+    templateDir: 'harness/opencode',
     appCommand: 'opencode',
     files: [
       { templateName: 'opencode.json', settingsPath: opencodeSettingsPath },
@@ -195,7 +199,7 @@ const lspServers = [
 ];
 
 const answerOptions = {
-  ...Object.fromEntries(settingsTemplates.map(({ name }) => [`${name}-settings`, `Apply settings from kit/${name}/.`])),
+  ...Object.fromEntries(settingsTemplates.map(({ name, templateDir = name }) => [`${name}-settings`, `Apply settings from kit/${templateDir}/.`])),
   'installed-plugins': 'Update installed plugins.',
   'missing-plugins': 'Install missing plugins.',
   'retired-plugins': 'Remove retired plugins and duplicate Codex plugins from other marketplaces.',
@@ -1081,13 +1085,13 @@ function readJsonSettings(settingsPath, templateSettings) {
   };
 }
 
-async function applySettingsTemplate({ name, files, appCommand, ownerProcessName, ownerAppName, confirmQuestion }) {
+async function applySettingsTemplate({ name, templateDir = name, files, appCommand, ownerProcessName, ownerAppName, confirmQuestion }) {
   if (appCommand && !isAppPresent(appCommand, `${name} settings`)) return;
   const plans = [];
   const answerOptionName = `${name}-settings`;
   try {
     for (const { templateName, settingsPath, readSettings = readJsonSettings } of files) {
-      const { platformSettings = {}, ...sharedSettings } = readJsonFile(join(repoKitPath, name, templateName));
+      const { platformSettings = {}, ...sharedSettings } = readJsonFile(join(repoKitPath, templateDir, templateName));
       const templateSettings = mergeSettings(sharedSettings, platformSettings[process.platform] ?? {});
       const { settings, write } = await readSettings(settingsPath, templateSettings);
       const changes = listSettingChanges(settings, templateSettings);

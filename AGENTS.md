@@ -45,7 +45,7 @@
   every update.
 - Agent instruction files are one family: `AGENTS.md`, `CLAUDE.md`, `AGENTS.local.md` and `CLAUDE.local.md`, in any
   letter case. Code or text that reads or writes one of them covers the whole family. Claude Code loads both `CLAUDE.md`
-  and `AGENTS.md`, the latter through its built-in `cc-plugin-agents-md` plugin, set up in `kit/claude/settings.json`.
+  and `AGENTS.md`, the latter through its built-in `cc-plugin-agents-md` plugin, set up in `kit/harness/claude/settings.json`.
 - For agents such as Claude Code (`cc`), design, test and document for the desktop app first and the CLI second.
 
 ## Committing and Releasing
